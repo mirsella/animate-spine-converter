@@ -2054,6 +2054,11 @@ export class Converter {
             skeleton.name = StringUtil.simplify(PathUtil.fileBaseName(this._document.name));
             output.push(skeleton);
         }
+        for (const converted of output) {
+            for (const animation of converted.animations) {
+                SpineAnimationHelper.stepSymbolSwaps(animation, this._document.frameRate);
+            }
+        }
         return output;
     }
 }

@@ -8,6 +8,9 @@ import { SpineCurveType } from './timeline/SpineCurveType';
 import { SpineTransform } from './transform/SpineTransform';
 import { SpineTimelineType } from './types/SpineTimelineType';
 
+// Tolerate the six-decimal timestamps used in exported Spine JSON.
+const FRAME_TIME_EPSILON = 0.000001;
+
 export class SpineAnimationHelper {
     private static isDebugName(name: string | null | undefined): boolean {
         if (!name) return false;
@@ -26,33 +29,26 @@ export class SpineAnimationHelper {
     public static applyBoneAnimation(animation:SpineAnimation, bone:SpineBone, context:ConverterContext, transform:SpineTransform, time:number):void {
         const timeline = animation.createBoneTimeline(bone);
         const curve = SpineAnimationHelper.aliasSafeCurve(bone.name, SpineAnimationHelper.obtainFrameCurve(context));
+        timeline.libraryItemByTime[time] = context.element?.libraryItem?.name;
 
         const rotateTimeline = timeline.createTimeline(SpineTimelineType.ROTATE);
-        
-        // Rotation Unwrapping (Shortest Path)
-        // Ensure that the new angle is continuous relative to the previous keyframe
+        const previousRotation = rotateTimeline.frames[rotateTimeline.frames.length - 1];
+
+        // Unwrap rotation only when advancing to a new keyframe.
         let angle = transform.rotation - bone.rotation;
 
-        if (rotateTimeline.frames.length > 0) {
-            const prevFrame = rotateTimeline.frames[rotateTimeline.frames.length - 1];
-            // Only apply unwrapping if we are moving forward in time (sequential export)
-            if (time >= prevFrame.time) {
-                const prevAngle = prevFrame.angle;
-                
-                // Use a epsilon for time equality to avoid unwrapping the same keyframe twice
-                if (time > prevFrame.time) {
-                    const originalAngle = angle;
-                    while (angle - prevAngle > 180) angle -= 360;
-                    while (angle - prevAngle < -180) angle += 360;
-                    
-                    if (Math.abs(angle - originalAngle) > 0.1) {
-                        Logger.debug(`[UNWRAP] Bone '${bone.name}' T=${time.toFixed(3)}: ${originalAngle.toFixed(2)} -> ${angle.toFixed(2)} (diff ${Math.abs(angle - originalAngle).toFixed(2)})`);
-                    }
+        if (previousRotation && time > previousRotation.time) {
+            const prevAngle = previousRotation.angle;
+            const originalAngle = angle;
+            while (angle - prevAngle > 180) angle -= 360;
+            while (angle - prevAngle < -180) angle += 360;
 
-                    if (Math.abs(angle - prevAngle) > 170) {
-                        Logger.debug(`[DEBUG] RotJump: ${prevAngle.toFixed(1)} -> ${angle.toFixed(1)} (Bone: ${bone.name}, T=${time.toFixed(3)})`);
-                    }
-                }
+            if (Math.abs(angle - originalAngle) > 0.1) {
+                Logger.debug(`[UNWRAP] Bone '${bone.name}' T=${time.toFixed(3)}: ${originalAngle.toFixed(2)} -> ${angle.toFixed(2)} (diff ${Math.abs(angle - originalAngle).toFixed(2)})`);
+            }
+
+            if (Math.abs(angle - prevAngle) > 170) {
+                Logger.debug(`[DEBUG] RotJump: ${prevAngle.toFixed(1)} -> ${angle.toFixed(1)} (Bone: ${bone.name}, T=${time.toFixed(3)})`);
             }
         }
 
@@ -76,8 +72,7 @@ export class SpineAnimationHelper {
             const previous = scaleTimeline.frames[scaleTimeline.frames.length - 2];
             const duration = scaleFrame.time - previous.time;
             const mirrors = previous.x * scaleFrame.x < 0 || previous.y * scaleFrame.y < 0;
-            // Tolerate the six-decimal timestamps used in exported Spine JSON.
-            if (mirrors && duration > 0 && duration <= 1 / context.global.frameRate + 0.000001) {
+            if (mirrors && duration > 0 && duration <= 1 / context.global.frameRate + FRAME_TIME_EPSILON) {
                 previous.curve = 'stepped';
                 Logger.debug(`[SCALE_FLIP] Bone '${bone.name}' ${previous.time.toFixed(6)} -> ${time.toFixed(6)}: preserving adjacent-frame mirror.`);
             }
@@ -93,6 +88,26 @@ export class SpineAnimationHelper {
 
         if (SpineAnimationHelper.isDebugName(bone.name)) {
             Logger.debug(`[KEY_DBG] Bone '${bone.name}' raw: rot=${transform.rotation.toFixed(2)} x=${transform.x.toFixed(2)} y=${transform.y.toFixed(2)} sx=${transform.scaleX.toFixed(4)} sy=${transform.scaleY.toFixed(4)} shY=${transform.shearY.toFixed(2)} base: rot=${bone.rotation.toFixed(2)} x=${bone.x.toFixed(2)} y=${bone.y.toFixed(2)} sx=${bone.scaleX.toFixed(4)} sy=${bone.scaleY.toFixed(4)} curve=${curveStr}`);
+        }
+    }
+
+    public static stepSymbolSwaps(animation:SpineAnimation, frameRate:number):void {
+        const frameInterval = 1 / frameRate + FRAME_TIME_EPSILON;
+        // Use the final keys: several layers can write the same bone at the same time.
+        for (const group of animation.bones) {
+            for (const track of group.timelines) {
+                for (let i = 1; i < track.frames.length; i++) {
+                    const previous = track.frames[i - 1];
+                    const current = track.frames[i];
+                    const from = group.libraryItemByTime[previous.time];
+                    const to = group.libraryItemByTime[current.time];
+                    const duration = current.time - previous.time;
+                    if (from && to && from !== to && duration > 0 && duration <= frameInterval) {
+                        // Keep the old artwork in its pose until the attachment switches.
+                        previous.curve = 'stepped';
+                    }
+                }
+            }
         }
     }
 

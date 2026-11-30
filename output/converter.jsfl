@@ -1967,6 +1967,13 @@ var Converter = /** @class */ (function () {
             skeleton.name = StringUtil_1.StringUtil.simplify(PathUtil_1.PathUtil.fileBaseName(this._document.name));
             output.push(skeleton);
         }
+        for (var _a = 0, output_1 = output; _a < output_1.length; _a++) {
+            var converted = output_1[_a];
+            for (var _b = 0, _c = converted.animations; _b < _c.length; _b++) {
+                var animation = _c[_b];
+                SpineAnimationHelper_1.SpineAnimationHelper.stepSymbolSwaps(animation, this._document.frameRate);
+            }
+        }
         return output;
     };
     return Converter;
@@ -2730,6 +2737,8 @@ exports.SpineAnimation = SpineAnimation;
 
 exports.SpineAnimationHelper = void 0;
 var Logger_1 = __webpack_require__(/*! ../logger/Logger */ "./source/logger/Logger.ts");
+// Tolerate the six-decimal timestamps used in exported Spine JSON.
+var FRAME_TIME_EPSILON = 0.000001;
 var SpineAnimationHelper = /** @class */ (function () {
     function SpineAnimationHelper() {
     }
@@ -2746,31 +2755,26 @@ var SpineAnimationHelper = /** @class */ (function () {
         return SpineAnimationHelper.isOrderAliasName(name) ? 'stepped' : curve;
     };
     SpineAnimationHelper.applyBoneAnimation = function (animation, bone, context, transform, time) {
+        var _a, _b;
         var timeline = animation.createBoneTimeline(bone);
         var curve = SpineAnimationHelper.aliasSafeCurve(bone.name, SpineAnimationHelper.obtainFrameCurve(context));
+        timeline.libraryItemByTime[time] = (_b = (_a = context.element) === null || _a === void 0 ? void 0 : _a.libraryItem) === null || _b === void 0 ? void 0 : _b.name;
         var rotateTimeline = timeline.createTimeline("rotate" /* SpineTimelineType.ROTATE */);
-        // Rotation Unwrapping (Shortest Path)
-        // Ensure that the new angle is continuous relative to the previous keyframe
+        var previousRotation = rotateTimeline.frames[rotateTimeline.frames.length - 1];
+        // Unwrap rotation only when advancing to a new keyframe.
         var angle = transform.rotation - bone.rotation;
-        if (rotateTimeline.frames.length > 0) {
-            var prevFrame = rotateTimeline.frames[rotateTimeline.frames.length - 1];
-            // Only apply unwrapping if we are moving forward in time (sequential export)
-            if (time >= prevFrame.time) {
-                var prevAngle = prevFrame.angle;
-                // Use a epsilon for time equality to avoid unwrapping the same keyframe twice
-                if (time > prevFrame.time) {
-                    var originalAngle = angle;
-                    while (angle - prevAngle > 180)
-                        angle -= 360;
-                    while (angle - prevAngle < -180)
-                        angle += 360;
-                    if (Math.abs(angle - originalAngle) > 0.1) {
-                        Logger_1.Logger.debug("[UNWRAP] Bone '".concat(bone.name, "' T=").concat(time.toFixed(3), ": ").concat(originalAngle.toFixed(2), " -> ").concat(angle.toFixed(2), " (diff ").concat(Math.abs(angle - originalAngle).toFixed(2), ")"));
-                    }
-                    if (Math.abs(angle - prevAngle) > 170) {
-                        Logger_1.Logger.debug("[DEBUG] RotJump: ".concat(prevAngle.toFixed(1), " -> ").concat(angle.toFixed(1), " (Bone: ").concat(bone.name, ", T=").concat(time.toFixed(3), ")"));
-                    }
-                }
+        if (previousRotation && time > previousRotation.time) {
+            var prevAngle = previousRotation.angle;
+            var originalAngle = angle;
+            while (angle - prevAngle > 180)
+                angle -= 360;
+            while (angle - prevAngle < -180)
+                angle += 360;
+            if (Math.abs(angle - originalAngle) > 0.1) {
+                Logger_1.Logger.debug("[UNWRAP] Bone '".concat(bone.name, "' T=").concat(time.toFixed(3), ": ").concat(originalAngle.toFixed(2), " -> ").concat(angle.toFixed(2), " (diff ").concat(Math.abs(angle - originalAngle).toFixed(2), ")"));
+            }
+            if (Math.abs(angle - prevAngle) > 170) {
+                Logger_1.Logger.debug("[DEBUG] RotJump: ".concat(prevAngle.toFixed(1), " -> ").concat(angle.toFixed(1), " (Bone: ").concat(bone.name, ", T=").concat(time.toFixed(3), ")"));
             }
         }
         var rotateFrame = rotateTimeline.createFrame(time, curve);
@@ -2790,8 +2794,7 @@ var SpineAnimationHelper = /** @class */ (function () {
             var previous = scaleTimeline.frames[scaleTimeline.frames.length - 2];
             var duration = scaleFrame.time - previous.time;
             var mirrors = previous.x * scaleFrame.x < 0 || previous.y * scaleFrame.y < 0;
-            // Tolerate the six-decimal timestamps used in exported Spine JSON.
-            if (mirrors && duration > 0 && duration <= 1 / context.global.frameRate + 0.000001) {
+            if (mirrors && duration > 0 && duration <= 1 / context.global.frameRate + FRAME_TIME_EPSILON) {
                 previous.curve = 'stepped';
                 Logger_1.Logger.debug("[SCALE_FLIP] Bone '".concat(bone.name, "' ").concat(previous.time.toFixed(6), " -> ").concat(time.toFixed(6), ": preserving adjacent-frame mirror."));
             }
@@ -2804,6 +2807,27 @@ var SpineAnimationHelper = /** @class */ (function () {
         Logger_1.Logger.debug("[KEY] Bone '".concat(bone.name, "' at T=").concat(time.toFixed(3), " [").concat(curveStr, "]: rot=").concat(angle.toFixed(2), " pos=(").concat(translateFrame.x.toFixed(2), ", ").concat(translateFrame.y.toFixed(2), ") scale=(").concat(scaleFrame.x.toFixed(2), ", ").concat(scaleFrame.y.toFixed(2), ") shearY=").concat(shearFrame.y.toFixed(2)));
         if (SpineAnimationHelper.isDebugName(bone.name)) {
             Logger_1.Logger.debug("[KEY_DBG] Bone '".concat(bone.name, "' raw: rot=").concat(transform.rotation.toFixed(2), " x=").concat(transform.x.toFixed(2), " y=").concat(transform.y.toFixed(2), " sx=").concat(transform.scaleX.toFixed(4), " sy=").concat(transform.scaleY.toFixed(4), " shY=").concat(transform.shearY.toFixed(2), " base: rot=").concat(bone.rotation.toFixed(2), " x=").concat(bone.x.toFixed(2), " y=").concat(bone.y.toFixed(2), " sx=").concat(bone.scaleX.toFixed(4), " sy=").concat(bone.scaleY.toFixed(4), " curve=").concat(curveStr));
+        }
+    };
+    SpineAnimationHelper.stepSymbolSwaps = function (animation, frameRate) {
+        var frameInterval = 1 / frameRate + FRAME_TIME_EPSILON;
+        // Use the final keys: several layers can write the same bone at the same time.
+        for (var _i = 0, _a = animation.bones; _i < _a.length; _i++) {
+            var group = _a[_i];
+            for (var _b = 0, _c = group.timelines; _b < _c.length; _b++) {
+                var track = _c[_b];
+                for (var i = 1; i < track.frames.length; i++) {
+                    var previous = track.frames[i - 1];
+                    var current = track.frames[i];
+                    var from = group.libraryItemByTime[previous.time];
+                    var to = group.libraryItemByTime[current.time];
+                    var duration = current.time - previous.time;
+                    if (from && to && from !== to && duration > 0 && duration <= frameInterval) {
+                        // Keep the old artwork in its pose until the attachment switches.
+                        previous.curve = 'stepped';
+                    }
+                }
+            }
         }
     };
     SpineAnimationHelper.applyBoneTransform = function (bone, transform) {
@@ -4275,7 +4299,9 @@ var SpineTimelineGroup_1 = __webpack_require__(/*! ./SpineTimelineGroup */ "./so
 var SpineTimelineGroupBone = /** @class */ (function (_super) {
     __extends(SpineTimelineGroupBone, _super);
     function SpineTimelineGroupBone() {
-        return _super !== null && _super.apply(this, arguments) || this;
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.libraryItemByTime = {};
+        return _this;
     }
     return SpineTimelineGroupBone;
 }(SpineTimelineGroup_1.SpineTimelineGroup));

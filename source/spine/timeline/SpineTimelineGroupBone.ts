@@ -3,4 +3,5 @@ import { SpineTimelineGroup } from './SpineTimelineGroup';
 
 export class SpineTimelineGroupBone extends SpineTimelineGroup {
     public bone:SpineBone;
+    public readonly libraryItemByTime:Record<number, string | undefined> = {};
 }
