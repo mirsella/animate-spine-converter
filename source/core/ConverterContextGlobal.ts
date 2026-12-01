@@ -48,6 +48,9 @@ export class ConverterContextGlobal extends ConverterContext {
     public boneNameBySignature:ConverterMap<string, string>;
     // Key: base bone name (before suffix), Val: next numeric suffix to try
     public boneNameSuffixCounter:ConverterMap<string, number>;
+    // Same-named sibling layers share bones through their name. A layer listed here
+    // poses differently from such a sibling and signs its bones with this identity instead.
+    public layerBoneIdentities:ConverterMap<FlashLayer, string>;
 
     public labels:ConverterFrameLabel[];
     public stageType:ConverterStageType;
@@ -157,6 +160,7 @@ export class ConverterContextGlobal extends ConverterContext {
 
         context.boneNameBySignature = new ConverterMap<string, string>();
         context.boneNameSuffixCounter = new ConverterMap<string, number>();
+        context.layerBoneIdentities = new ConverterMap<FlashLayer, string>();
         context.canonicalBoneTransformsByFamily = new ConverterMap<string, ConverterMap<string, CanonicalBoneTransform>>();
         return context;
     }

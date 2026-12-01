@@ -808,9 +808,11 @@ var Converter = /** @class */ (function () {
                 layer.visible = wasVisible;
                 return null;
             }
-            // Fast path: keyframes already contain stable values; avoid selection/bake.
+            // Fast path: keyframes and untweened spans hold the authored pose; avoid selection/bake.
             // This also helps after a span was baked once: every frame becomes a keyframe.
-            if (frame.startFrame === frameIndex && frame.elements && frame.elements.length > 0) {
+            // Selection is unreliable with several instances of one symbol in a frame: it can
+            // return a sibling, so a mirrored pair would collapse onto one side.
+            if ((frame.startFrame === frameIndex || frame.tweenType === 'none') && frame.elements && frame.elements.length > 0) {
                 var directEl = frame.elements[hints.elementIndex] || frame.elements[0];
                 var res = {
                     matrix: directEl.matrix,
@@ -1035,6 +1037,7 @@ var Converter = /** @class */ (function () {
             var layers = timeline.layers;
             // SAVE CONTEXT FRAME: Prevent frame leaks between layers
             var savedFrame = context.frame;
+            this.separateConflictingSameNamedLayers(context, layers);
             for (var i = layers.length - 1; i >= 0; i--) {
                 var layer = layers[i];
                 // RESTORE CONTEXT FRAME: Ensure each layer starts with the correct parent frame context
@@ -1065,6 +1068,53 @@ var Converter = /** @class */ (function () {
                 this._document.exitEditMode();
             }
         }
+    };
+    // Same-named sibling layers share bones by name. A shared bone holds one pose per
+    // frame, so a layer that poses an element differently from such a sibling at the same
+    // frame gets its own bones; otherwise one of the two drawings silently disappears.
+    Converter.prototype.separateConflictingSameNamedLayers = function (context, layers) {
+        var identities = context.global.layerBoneIdentities;
+        var converted = [];
+        for (var i = layers.length - 1; i >= 0; i--) {
+            var layer = layers[i];
+            if (!layer.visible || (layer.layerType !== 'normal' && layer.layerType !== 'guided' && layer.layerType !== 'masked'))
+                continue;
+            for (var k = 0; k < converted.length; k++) {
+                // Only the siblings still on the shared bones can clash with this layer.
+                if (converted[k].name === layer.name && !identities.has(converted[k]) && this.layersPoseDifferently(converted[k], layer)) {
+                    identities.set(layer, layer.name + '#' + i);
+                    Logger_1.Logger.debug("[LAYER] '".concat(layer.name, "' (index ").concat(i, ") poses differently from a same-named sibling; giving it its own bones."));
+                    break;
+                }
+            }
+            converted.push(layer);
+        }
+    };
+    Converter.prototype.layersPoseDifferently = function (a, b) {
+        // JSFL builds a new frame array on every layer.frames read.
+        var aFrames = a.frames;
+        var bFrames = b.frames;
+        var count = Math.min(aFrames.length, bFrames.length);
+        for (var f = 0; f < count; f++) {
+            var aFrame = aFrames[f];
+            var bFrame = bFrames[f];
+            // A span holds one pose until either layer's next keyframe.
+            if (!aFrame || !bFrame || (aFrame.startFrame !== f && bFrame.startFrame !== f))
+                continue;
+            var left = aFrame.elements;
+            var right = bFrame.elements;
+            if (!left || !right)
+                continue;
+            for (var e = 0; e < left.length && e < right.length; e++) {
+                var m = left[e].matrix;
+                var n = right[e].matrix;
+                if (Math.abs(m.a - n.a) > 0.0001 || Math.abs(m.b - n.b) > 0.0001 || Math.abs(m.c - n.c) > 0.0001
+                    || Math.abs(m.d - n.d) > 0.0001 || Math.abs(m.tx - n.tx) > 0.01 || Math.abs(m.ty - n.ty) > 0.01) {
+                    return true;
+                }
+            }
+        }
+        return false;
     };
     Converter.prototype.hideLayerSlots = function (context, layer, time, reason) {
         if (reason === void 0) { reason = 'unspecified'; }
@@ -2371,6 +2421,7 @@ var ConverterContextGlobal = /** @class */ (function (_super) {
         context.attachmentKeySerial = 0;
         context.boneNameBySignature = new ConverterMap_1.ConverterMap();
         context.boneNameSuffixCounter = new ConverterMap_1.ConverterMap();
+        context.layerBoneIdentities = new ConverterMap_1.ConverterMap();
         context.canonicalBoneTransformsByFamily = new ConverterMap_1.ConverterMap();
         return context;
     };
@@ -4690,7 +4741,11 @@ var ConvertUtil = /** @class */ (function () {
         }
         // Keep the same layer element on the same bone even when the backing library
         // symbol changes across keyframes.
-        var layerName = element.layer && element.layer.name ? element.layer.name : '';
+        var elementLayer = element.layer;
+        var layerName = elementLayer && elementLayer.name ? elementLayer.name : '';
+        // JSFL may hand out a fresh wrapper for element.layer; the layer being converted is the keyed one.
+        var ownLayer = (context.layer && context.layer.name === layerName) ? context.layer : elementLayer;
+        var layerIdentity = (ownLayer && context.global.layerBoneIdentities.get(ownLayer)) || layerName;
         var elName = element && element.name ? element.name : '';
         var elementIndex = -1;
         var frameElements = context && context.frame && context.frame.elements ? context.frame.elements : null;
@@ -4703,7 +4758,7 @@ var ConvertUtil = /** @class */ (function () {
             }
         }
         var identity = (elementIndex >= 0) ? ('idx:' + elementIndex) : ('name:' + elName);
-        var signature = parentName + '|' + layerName + '|' + identity;
+        var signature = parentName + '|' + layerIdentity + '|' + identity;
         var existing = context.global.boneNameBySignature.get(signature);
         if (existing)
             return existing;

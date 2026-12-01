@@ -872,9 +872,11 @@ export class Converter {
                 return null;
             }
 
-            // Fast path: keyframes already contain stable values; avoid selection/bake.
+            // Fast path: keyframes and untweened spans hold the authored pose; avoid selection/bake.
             // This also helps after a span was baked once: every frame becomes a keyframe.
-            if (frame.startFrame === frameIndex && frame.elements && frame.elements.length > 0) {
+            // Selection is unreliable with several instances of one symbol in a frame: it can
+            // return a sibling, so a mirrored pair would collapse onto one side.
+            if ((frame.startFrame === frameIndex || frame.tweenType === 'none') && frame.elements && frame.elements.length > 0) {
                 const directEl = frame.elements[hints.elementIndex] || frame.elements[0];
                 const res = {
                     matrix: directEl.matrix,
@@ -1100,6 +1102,7 @@ export class Converter {
 
             // SAVE CONTEXT FRAME: Prevent frame leaks between layers
             const savedFrame = context.frame;
+            this.separateConflictingSameNamedLayers(context, layers);
 
             for (let i = layers.length - 1; i >= 0; i--) {
                 const layer = layers[i];
@@ -1129,6 +1132,52 @@ export class Converter {
                 this._document.exitEditMode();
             }
         }
+    }
+
+    // Same-named sibling layers share bones by name. A shared bone holds one pose per
+    // frame, so a layer that poses an element differently from such a sibling at the same
+    // frame gets its own bones; otherwise one of the two drawings silently disappears.
+    private separateConflictingSameNamedLayers(context: ConverterContext, layers: FlashLayer[]): void {
+        const identities = context.global.layerBoneIdentities;
+        const converted: FlashLayer[] = [];
+        for (let i = layers.length - 1; i >= 0; i--) {
+            const layer = layers[i];
+            if (!layer.visible || (layer.layerType !== 'normal' && layer.layerType !== 'guided' && layer.layerType !== 'masked')) continue;
+            for (let k = 0; k < converted.length; k++) {
+                // Only the siblings still on the shared bones can clash with this layer.
+                if (converted[k].name === layer.name && !identities.has(converted[k]) && this.layersPoseDifferently(converted[k], layer)) {
+                    identities.set(layer, layer.name + '#' + i);
+                    Logger.debug(`[LAYER] '${layer.name}' (index ${i}) poses differently from a same-named sibling; giving it its own bones.`);
+                    break;
+                }
+            }
+            converted.push(layer);
+        }
+    }
+
+    private layersPoseDifferently(a: FlashLayer, b: FlashLayer): boolean {
+        // JSFL builds a new frame array on every layer.frames read.
+        const aFrames = a.frames;
+        const bFrames = b.frames;
+        const count = Math.min(aFrames.length, bFrames.length);
+        for (let f = 0; f < count; f++) {
+            const aFrame = aFrames[f];
+            const bFrame = bFrames[f];
+            // A span holds one pose until either layer's next keyframe.
+            if (!aFrame || !bFrame || (aFrame.startFrame !== f && bFrame.startFrame !== f)) continue;
+            const left = aFrame.elements;
+            const right = bFrame.elements;
+            if (!left || !right) continue;
+            for (let e = 0; e < left.length && e < right.length; e++) {
+                const m = left[e].matrix;
+                const n = right[e].matrix;
+                if (Math.abs(m.a - n.a) > 0.0001 || Math.abs(m.b - n.b) > 0.0001 || Math.abs(m.c - n.c) > 0.0001
+                    || Math.abs(m.d - n.d) > 0.0001 || Math.abs(m.tx - n.tx) > 0.01 || Math.abs(m.ty - n.ty) > 0.01) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private hideLayerSlots(context: ConverterContext, layer: FlashLayer, time: number, reason: string = 'unspecified'): void {

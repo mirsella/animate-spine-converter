@@ -172,7 +172,11 @@ export class ConvertUtil {
 
         // Keep the same layer element on the same bone even when the backing library
         // symbol changes across keyframes.
-        const layerName = (element as any).layer && (element as any).layer.name ? (element as any).layer.name : '';
+        const elementLayer = (element as any).layer;
+        const layerName = elementLayer && elementLayer.name ? elementLayer.name : '';
+        // JSFL may hand out a fresh wrapper for element.layer; the layer being converted is the keyed one.
+        const ownLayer = (context.layer && context.layer.name === layerName) ? context.layer : elementLayer;
+        const layerIdentity = (ownLayer && context.global.layerBoneIdentities.get(ownLayer)) || layerName;
         const elName = element && element.name ? element.name : '';
         let elementIndex = -1;
         const frameElements = context && context.frame && context.frame.elements ? context.frame.elements : null;
@@ -185,7 +189,7 @@ export class ConvertUtil {
             }
         }
         const identity = (elementIndex >= 0) ? ('idx:' + elementIndex) : ('name:' + elName);
-        const signature = parentName + '|' + layerName + '|' + identity;
+        const signature = parentName + '|' + layerIdentity + '|' + identity;
 
         const existing = context.global.boneNameBySignature.get(signature);
         if (existing) return existing;
