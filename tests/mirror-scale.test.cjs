@@ -8,6 +8,7 @@ const { SpineFormatV3_8_99 } = require('../.scratch/tests/spine/formats/SpineFor
 const { SpineFormatV4_0_00 } = require('../.scratch/tests/spine/formats/SpineFormatV4_0_00.js');
 const { SpineFormatV4_1_00 } = require('../.scratch/tests/spine/formats/SpineFormatV4_1_00.js');
 const { SpineFormatV4_2_00 } = require('../.scratch/tests/spine/formats/SpineFormatV4_2_00.js');
+const { SpineFormatV4_3_00 } = require('../.scratch/tests/spine/formats/SpineFormatV4_3_00.js');
 const fixtures = require('./fixtures/fire-spirit-mirror-keys.json');
 
 function exportKeys(keys, { frameRate = 30, frame = {}, setup = {} } = {}) {
@@ -105,7 +106,7 @@ test('supports negative/non-unit setup scales and repeated visits to the same ke
     assert.equal(frames[1].x, -1);
 });
 
-for (const Format of [SpineFormatV3_8_99, SpineFormatV4_0_00, SpineFormatV4_1_00, SpineFormatV4_2_00]) {
+for (const Format of [SpineFormatV3_8_99, SpineFormatV4_0_00, SpineFormatV4_1_00, SpineFormatV4_2_00, SpineFormatV4_3_00]) {
     test(`retains the repair in Spine ${new Format().version} JSON`, () => {
         const timeline = exportKeys(fixtures[1].keys).findTimeline('scale');
         assert.equal(new Format().convertTimeline(timeline)[0].curve, 'stepped');

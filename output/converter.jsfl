@@ -4220,6 +4220,47 @@ exports.SpineFormatV4_2_00 = SpineFormatV4_2_00;
 
 /***/ }),
 
+/***/ "./source/spine/formats/SpineFormatV4_3_00.ts":
+/*!****************************************************!*\
+  !*** ./source/spine/formats/SpineFormatV4_3_00.ts ***!
+  \****************************************************/
+/***/ (function(__unused_webpack_module, exports, __webpack_require__) {
+
+
+var __extends = (this && this.__extends) || (function () {
+    var extendStatics = function (d, b) {
+        extendStatics = null ||
+            ({ __proto__: [] } instanceof Array && function (d, b) { d.__proto__ = b; }) ||
+            function (d, b) { for (var p in b) if (Object.prototype.hasOwnProperty.call(b, p)) d[p] = b[p]; };
+        return extendStatics(d, b);
+    };
+    return function (d, b) {
+        if (typeof b !== "function" && b !== null)
+            throw new TypeError("Class extends value " + String(b) + " is not a constructor or null");
+        extendStatics(d, b);
+        function __() { this.constructor = d; }
+        d.prototype = b === null ? ({}) : (__.prototype = b.prototype, new __());
+    };
+})();
+
+exports.SpineFormatV4_3_00 = void 0;
+var SpineFormatV4_2_00_1 = __webpack_require__(/*! ./SpineFormatV4_2_00 */ "./source/spine/formats/SpineFormatV4_2_00.ts");
+// Animate emits region attachments and bone/slot timelines, whose JSON
+// representation is unchanged in 4.3. We don't emit Spine constraints.
+var SpineFormatV4_3_00 = /** @class */ (function (_super) {
+    __extends(SpineFormatV4_3_00, _super);
+    function SpineFormatV4_3_00() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.version = '4.3.0';
+        return _this;
+    }
+    return SpineFormatV4_3_00;
+}(SpineFormatV4_2_00_1.SpineFormatV4_2_00));
+exports.SpineFormatV4_3_00 = SpineFormatV4_3_00;
+
+
+/***/ }),
+
 /***/ "./source/spine/timeline/SpineTimeline.ts":
 /*!************************************************!*\
   !*** ./source/spine/timeline/SpineTimeline.ts ***!
@@ -6532,7 +6573,7 @@ var __webpack_unused_export__;
 __webpack_unused_export__ = ({ value: true });
 var Converter_1 = __webpack_require__(/*! ./core/Converter */ "./source/core/Converter.ts");
 var Logger_1 = __webpack_require__(/*! ./logger/Logger */ "./source/logger/Logger.ts");
-var SpineFormatV4_2_00_1 = __webpack_require__(/*! ./spine/formats/SpineFormatV4_2_00 */ "./source/spine/formats/SpineFormatV4_2_00.ts");
+var SpineFormatV4_3_00_1 = __webpack_require__(/*! ./spine/formats/SpineFormatV4_3_00 */ "./source/spine/formats/SpineFormatV4_3_00.ts");
 var SpineSkeletonHelper_1 = __webpack_require__(/*! ./spine/SpineSkeletonHelper */ "./source/spine/SpineSkeletonHelper.ts");
 var PathUtil_1 = __webpack_require__(/*! ./utils/PathUtil */ "./source/utils/PathUtil.ts");
 var JsonEncoder_1 = __webpack_require__(/*! ./utils/JsonEncoder */ "./source/utils/JsonEncoder.ts");
@@ -6544,7 +6585,7 @@ var STATUS_FILE_SUFFIX = '_export.status.txt';
 var OUTPUT_PANEL_MAX_LINES = 200;
 var verboseDebugLogs = false;
 var config = {
-    outputFormat: new SpineFormatV4_2_00_1.SpineFormatV4_2_00(),
+    outputFormat: new SpineFormatV4_3_00_1.SpineFormatV4_3_00(),
     imagesExportPath: './images/',
     rasterExportScale: 1,
     rootScaleMultiplier: 1,

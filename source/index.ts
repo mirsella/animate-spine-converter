@@ -1,7 +1,7 @@
 import { Converter } from './core/Converter';
 import { ConverterConfig } from './core/ConverterConfig';
 import { Logger } from './logger/Logger';
-import { SpineFormatV4_2_00 } from './spine/formats/SpineFormatV4_2_00';
+import { SpineFormatV4_3_00 } from './spine/formats/SpineFormatV4_3_00';
 import { SpineSkeletonHelper } from './spine/SpineSkeletonHelper';
 import { PathUtil } from './utils/PathUtil';
 import { JsonEncoder } from './utils/JsonEncoder';
@@ -17,7 +17,7 @@ const OUTPUT_PANEL_MAX_LINES = 200;
 let verboseDebugLogs = false;
 
 const config:ConverterConfig = {
-    outputFormat: new SpineFormatV4_2_00(),
+    outputFormat: new SpineFormatV4_3_00(),
     imagesExportPath: './images/',
     rasterExportScale: 1,
     rootScaleMultiplier: 1,
