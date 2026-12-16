@@ -18,12 +18,29 @@ import { PathUtil } from '../utils/PathUtil';
 import { ShapeUtil } from '../utils/ShapeUtil';
 import { StringUtil } from '../utils/StringUtil';
 import { ConverterMap } from './ConverterMap';
-import { IColorData } from './ConverterColor';
+import { ConverterColor, IColorData } from './ConverterColor';
 import { ConverterConfig } from './ConverterConfig';
 import { ConverterContext } from './ConverterContext';
 import { CanonicalBoneTransform, ConverterContextGlobal } from './ConverterContextGlobal';
 import { ConverterFrameLabel } from './ConverterFrameLabel';
 import { ConverterStageType } from './ConverterStageType';
+
+interface SampledTransform {
+    matrix: FlashMatrix;
+    transformX: number;
+    transformY: number;
+    color: IColorData | null;
+}
+
+// Read the instance before moving Animate's playhead or switching edit mode.
+function sampleTransform(element: FlashElement): SampledTransform {
+    return {
+        matrix: element.matrix,
+        transformX: element.transformX,
+        transformY: element.transformY,
+        color: element.colorMode ? ConverterColor.fromElement(element) : null
+    };
+}
 
 export class Converter {
     private readonly _document:FlashDocument;
@@ -833,7 +850,7 @@ export class Converter {
         );
     }
 
-    private getLiveTransform(context: ConverterContext, frameIndex: number): { matrix: FlashMatrix, transformX: number, transformY: number, colorAlpha?: number, colorRed?: number, colorMode?: string } | null {
+    private getLiveTransform(context: ConverterContext, frameIndex: number): SampledTransform | null {
         const dom = this._document;
         const timeline = dom.getTimeline();
         
@@ -878,14 +895,7 @@ export class Converter {
             // return a sibling, so a mirrored pair would collapse onto one side.
             if ((frame.startFrame === frameIndex || frame.tweenType === 'none') && frame.elements && frame.elements.length > 0) {
                 const directEl = frame.elements[hints.elementIndex] || frame.elements[0];
-                const res = {
-                    matrix: directEl.matrix,
-                    transformX: (directEl as any).transformX,
-                    transformY: (directEl as any).transformY,
-                    colorAlpha: (directEl as any).colorAlphaPercent,
-                    colorRed: (directEl as any).colorRedPercent,
-                    colorMode: (directEl as any).colorMode
-                };
+                const res = sampleTransform(directEl);
                 layer.locked = wasLocked;
                 layer.visible = wasVisible;
                 return res;
@@ -971,15 +981,7 @@ export class Converter {
                     Logger.trace(`    [LIVE_DBG] Selected '${this.getElementDebugName(selected)}' @${frameIndex}: tx=${sm.tx.toFixed(2)} ty=${sm.ty.toFixed(2)} a=${sm.a.toFixed(4)} d=${sm.d.toFixed(4)} alpha=${(selected as any).colorAlphaPercent}`);
                     Logger.trace(`    [LIVE_DBG] Selected props: x=${(selected as any).x?.toFixed ? (selected as any).x.toFixed(2) : 'NA'} y=${(selected as any).y?.toFixed ? (selected as any).y.toFixed(2) : 'NA'} transform=(${(selected as any).transformX?.toFixed ? (selected as any).transformX.toFixed(2) : 'NA'}, ${(selected as any).transformY?.toFixed ? (selected as any).transformY.toFixed(2) : 'NA'}) pivot=(${(selected as any).transformationPoint?.x?.toFixed ? (selected as any).transformationPoint.x.toFixed(2) : 'NA'}, ${(selected as any).transformationPoint?.y?.toFixed ? (selected as any).transformationPoint.y.toFixed(2) : 'NA'}) colorMode=${(selected as any).colorMode}`);
                 }
-                const res = {
-                    matrix: selected.matrix,
-                    transformX: selected.transformX,
-                    transformY: selected.transformY,
-                    // Capture live color data for debugging
-                    colorAlpha: selected.colorAlphaPercent,
-                    colorRed: selected.colorRedPercent,
-                    colorMode: selected.colorMode
-                };
+                const res = sampleTransform(selected);
                 layer.locked = wasLocked;
                 layer.visible = wasVisible;
                 return res;
@@ -1024,8 +1026,10 @@ export class Converter {
                     const bakedFrame = bakedLayer ? bakedLayer.frames[frameIndex] : null;
                     if (bakedFrame && bakedFrame.elements && bakedFrame.elements.length > 0) {
                         let bakedEl = bakedFrame.elements[hints.elementIndex] || bakedFrame.elements[0];
-                        if (bakedFrame.elements.length > 1) {
-                            const expected = this.getElementDebugName(context.element);
+                        // Siblings can share the same drawing but have different tints.
+                        // Only search by name if baking moved the instance.
+                        const expected = this.getElementDebugName(context.element);
+                        if (bakedFrame.elements.length > 1 && this.getElementDebugName(bakedEl) !== expected) {
                             for (let i = 0; i < bakedFrame.elements.length; i++) {
                                 const cand = bakedFrame.elements[i];
                                 if (this.getElementDebugName(cand) === expected) {
@@ -1040,14 +1044,7 @@ export class Converter {
                             Logger.trace(`    [LIVE_DBG] BakedEl '${this.getElementDebugName(bakedEl)}' @${frameIndex}: tx=${bm.tx.toFixed(2)} ty=${bm.ty.toFixed(2)} a=${bm.a.toFixed(4)} d=${bm.d.toFixed(4)} alpha=${(bakedEl as any).colorAlphaPercent} mode=${(bakedEl as any).colorMode}`);
                         }
 
-                        const res = {
-                            matrix: bakedEl.matrix,
-                            transformX: bakedEl.transformX,
-                            transformY: bakedEl.transformY,
-                            colorAlpha: (bakedEl as any).colorAlphaPercent,
-                            colorRed: (bakedEl as any).colorRedPercent,
-                            colorMode: (bakedEl as any).colorMode
-                        };
+                        const res = sampleTransform(bakedEl);
 
                         layer.locked = wasLocked;
                         layer.visible = wasVisible;
@@ -1445,21 +1442,7 @@ export class Converter {
                         matrixOverride = live.matrix;
                         positionOverride = { x: live.transformX, y: live.transformY };
 
-                        // Capture live color (alpha/tint) for nested symbols too.
-                        // Without this, nested motion tweens often snap opacity at the end.
-                        if (live.colorMode) {
-                            colorOverride = {
-                                visible: (el as any).visible !== undefined ? (el as any).visible : true,
-                                alphaPercent: live.colorAlpha !== undefined ? live.colorAlpha : 100,
-                                alphaAmount: 0,
-                                redPercent: live.colorRed !== undefined ? live.colorRed : 100,
-                                redAmount: 0,
-                                greenPercent: 100,
-                                greenAmount: 0,
-                                bluePercent: 100,
-                                blueAmount: 0
-                            };
-                        }
+                        colorOverride = live.color;
                     } else {
                         Logger.trace(`${indent}    [LIVE] Sampling failed for '${elName}' at frame ${start}. Using context matrix.`);
                     }
@@ -1635,7 +1618,7 @@ export class Converter {
                     parentMat = this.getLayerParentMatrix(layer, i);
                 }
 
-                let bakedData: { matrix: FlashMatrix, transformX: number, transformY: number, colorAlpha?: number, colorRed?: number, colorMode?: string } | null = null;
+                let bakedData: SampledTransform | null = null;
 
                 if (stageType === ConverterStageType.ANIMATION && i !== frame.startFrame) {
                     const isClassic = frame.tweenType === 'classic';
@@ -1712,7 +1695,7 @@ export class Converter {
                             bakedData = this.getLiveTransform(context.switchContextFrame(frame).switchContextElement(el), i);
                             
                             if (bakedData && Logger.isTraceEnabled()) {
-                                Logger.trace(`${indent}    [BAKE] '${elName}' frame ${i}: Matrix=[a:${bakedData.matrix.a.toFixed(3)}, b:${bakedData.matrix.b.toFixed(3)}, c:${bakedData.matrix.c.toFixed(3)}, d:${bakedData.matrix.d.toFixed(3)}, tx:${bakedData.matrix.tx.toFixed(2)}, ty:${bakedData.matrix.ty.toFixed(2)}] Alpha=${bakedData.colorAlpha}`);
+                                Logger.trace(`${indent}    [BAKE] '${elName}' frame ${i}: Matrix=[a:${bakedData.matrix.a.toFixed(3)}, b:${bakedData.matrix.b.toFixed(3)}, c:${bakedData.matrix.c.toFixed(3)}, d:${bakedData.matrix.d.toFixed(3)}, tx:${bakedData.matrix.tx.toFixed(2)}, ty:${bakedData.matrix.ty.toFixed(2)}] Alpha=${bakedData.color?.alphaPercent}`);
                             }
 
                             // RESTORE CONTEXT STATE
@@ -1762,7 +1745,8 @@ export class Converter {
                                 const freshLayer = timeline.layers[layerIdx];
                                 const freshFrame = freshLayer.frames[i];
                                 if (freshFrame.elements.length > 0) {
-                                    const bakedEl = freshFrame.elements[0];
+                                    const bakedEl = freshFrame.elements[eIdx];
+                                    Logger.assert(!!bakedEl, `Missing baked element ${eIdx} on layer '${layer.name}' at frame ${i} ('${elName}')`);
                                     
                                     // EXTENDED DEBUGGING FOR DEPTH 0 BAKING
                                     if (elName.toLowerCase().indexOf('yellow') !== -1 || elName.toLowerCase().indexOf('glow') !== -1) {
@@ -1787,14 +1771,7 @@ export class Converter {
                                         }
                                     }
 
-                                    bakedData = {
-                                        matrix: bakedEl.matrix,
-                                        transformX: bakedEl.transformX,
-                                        transformY: bakedEl.transformY,
-                                        colorAlpha: bakedEl.colorAlphaPercent,
-                                        colorMode: bakedEl.colorMode,
-                                        colorRed: bakedEl.colorRedPercent // Capture red for tint checks
-                                    };
+                                    bakedData = sampleTransform(bakedEl);
                                 }
                             } catch (e) {
                                 Logger.warning(`[Converter] Bake failed for frame ${i} (${layer.name}): ${e}`);
@@ -1809,13 +1786,7 @@ export class Converter {
                                 el.selected = true;
                                 if (this._document.selection.length > 0) {
                                     const proxy = this._document.selection[0];
-                                    bakedData = {
-                                        matrix: proxy.matrix,
-                                        transformX: proxy.transformX,
-                                        transformY: proxy.transformY,
-                                        colorAlpha: proxy.colorAlphaPercent,
-                                        colorMode: proxy.colorMode
-                                    };
+                                    bakedData = sampleTransform(proxy);
                                 }
                             }
                             
@@ -1831,30 +1802,9 @@ export class Converter {
 
                 let finalMatrixOverride: FlashMatrix = null;
                 let finalPositionOverride: {x:number, y:number} = null;
-                // Capture Color Override from Baked Data
-                let finalColorOverride: IColorData = null;
-
                 const sourceMatrix = bakedData ? bakedData.matrix : el.matrix;
                 const sourceTransX = bakedData ? bakedData.transformX : el.transformX;
                 const sourceTransY = bakedData ? bakedData.transformY : el.transformY;
-
-                if (bakedData && bakedData.colorMode) {
-                     // Normalize Color Data
-                     finalColorOverride = {
-                         visible: el.visible, // Baked element should be visible
-                         alphaPercent: bakedData.colorAlpha !== undefined ? bakedData.colorAlpha : 100,
-                         alphaAmount: 0, // JSFL live selection doesn't easily expose advanced color amounts, assume 0 for amount if unavailable
-                         redPercent: bakedData.colorRed !== undefined ? bakedData.colorRed : 100,
-                         redAmount: 0,
-                         greenPercent: 100, // Partial capture in getLiveTransform, assuming uniformed tint if RGB not fully exposed
-                         greenAmount: 0,
-                         bluePercent: 100,
-                         blueAmount: 0
-                     };
-                     
-                     // If we have full color mode support (alpha/tint), refine above. 
-                     // For now, mapping alpha is the critical part for the reported bug.
-                }
 
                 if (parentMat) {
                     finalMatrixOverride = this.concatMatrix(sourceMatrix, parentMat);
@@ -1867,8 +1817,7 @@ export class Converter {
                     finalPositionOverride = { x: sourceTransX, y: sourceTransY };
                 }
 
-                // Pass finalColorOverride to createBone
-                const sub = context.switchContextFrame(frame).createBone(el, time, finalMatrixOverride, finalPositionOverride, finalColorOverride);
+                const sub = context.switchContextFrame(frame).createBone(el, time, finalMatrixOverride, finalPositionOverride, bakedData?.color);
                 // Register bone to layer for visibility tracking (Structure Phase or Animation Phase if missed)
                 this.registerLayerBone(context, layer, sub.bone);
 

@@ -1,3 +1,4 @@
+import { Logger } from '../../logger/Logger';
 import { SpineTimeline } from '../timeline/SpineTimeline';
 import { SpineTimelineFrame } from '../timeline/SpineTimelineFrame';
 import { SpineTimelineGroup } from '../timeline/SpineTimelineGroup';
@@ -74,6 +75,23 @@ export class SpineFormatOptimizer {
 
     //-----------------------------------
 
+    private compactAttachments(slotName:string, frames:SpineTimelineFrame[]):void {
+        // Wait until export: symbol swaps can still rewrite earlier keys while sampling.
+        // A null name hides the slot. The last key also sets the clip's duration.
+        let kept = 1;
+        for (let i = 1; i < frames.length; i++) {
+            const frame = frames[i];
+            const previous = frames[i - 1];
+            if (frame.time < previous.time) {
+                Logger.assert(false, `Out-of-order attachment keys in slot '${slotName}': ${frame.time} after ${previous.time}`);
+            }
+            if (i === frames.length - 1 || frame.name !== previous.name) {
+                frames[kept++] = frame;
+            }
+        }
+        frames.length = kept;
+    }
+
     public optimizeTimeline(group:SpineTimelineGroup):void {
         const timelines = group.timelines;
 
@@ -83,6 +101,8 @@ export class SpineFormatOptimizer {
             if (this.isEmptyTimeline(group, timeline)) {
                 timelines.splice(index, 1);
                 index--;
+            } else if (timeline.type === SpineTimelineType.ATTACHMENT) {
+                this.compactAttachments((group as SpineTimelineGroupSlot).slot.name, timeline.frames);
             }
         }
     }

@@ -85,8 +85,8 @@ const booleanSetting = (key:ConfigBooleanSettingKey, label:string, defaultValue:
 });
 
 const NUMBER_SETTINGS:NumberSettingDefinition[] = [
-    numberSetting('rasterExportScale', 'Raster export scale', 1),
-    numberSetting('rootScaleMultiplier', 'Root/world scale multiplier', 1)
+    numberSetting('rasterExportScale', 'PNG resolution (density)', 1),
+    numberSetting('rootScaleMultiplier', 'Skeleton size multiplier', 1)
 ];
 
 const BOOLEAN_SETTING_GROUPS:BooleanSettingGroup[] = [
@@ -102,7 +102,7 @@ const BOOLEAN_SETTING_GROUPS:BooleanSettingGroup[] = [
     {
         title: 'Structure and transforms',
         settings: [
-            booleanSetting('transformRootBone', 'Apply full root transform', false),
+            booleanSetting('transformRootBone', 'Use Stage position, scale and rotation', false),
             booleanSetting('mergeSkeletons', 'Merge selected skeletons', false),
             booleanSetting('mergeSkeletonsRootBone', 'Keep root bone when merging skeletons', false)
         ]
@@ -125,9 +125,9 @@ const buildExportSettingsPanelXml = ():string => {
         '<?xml version="1.0" encoding="utf-8"?>',
         '<dialog title="Spine Export Settings" buttons="accept,cancel">',
         '  <vbox>',
-        '    <label value="Adjust export settings for this export run." />',
-        '    <label value="Raster export scale changes PNG density only." />',
-        '    <label value="Root/world scale multiplier changes final skeleton size." />',
+        '    <label value="Default: export at the original Library symbol size." />',
+        '    <label value="For sharper artwork, change PNG resolution only." />',
+        '    <checkbox id="resizeSkeleton" label="Resize skeleton using the size multiplier" checked="false" />',
         '    <separator />'
     ];
 
@@ -202,6 +202,9 @@ const promptExportSettings = ():boolean => {
     }
 
     applyExportSettingsDialog(dialog);
+    if (!parsePanelBoolean(dialog.resizeSkeleton, false)) {
+        config.rootScaleMultiplier = 1;
+    }
     return true;
 };
 
@@ -236,6 +239,7 @@ interface SelectionPath {
     layerIndex: number;
     frameIndex: number;
     elementIndex: number;
+    symbol?: string;
 }
 
 const getSelectionPaths = (doc: FlashDocument): { paths: SelectionPath[], currentFrame: number } => {
@@ -260,13 +264,16 @@ const getSelectionPaths = (doc: FlashDocument): { paths: SelectionPath[], curren
                     paths.push({
                         layerIndex: l,
                         frameIndex: currentFrame,
-                        elementIndex: e
+                        elementIndex: e,
+                        symbol: frame.elements[e].libraryItem?.name
                     });
                 }
             }
         }
     }
     
+    Logger.assert(paths.length === doc.selection.length,
+        `Located ${paths.length} of ${doc.selection.length} selected items on frame ${currentFrame + 1}. Save the document and select the symbols on the main timeline.`);
     return { paths, currentFrame };
 };
 
@@ -284,22 +291,19 @@ const applySelectionPaths = (doc: FlashDocument, data: { paths: SelectionPath[],
 
     // 3. Find and select elements
     for (const path of data.paths) {
-        if (path.layerIndex >= layers.length) continue;
-        
         const layer = layers[path.layerIndex];
-        const frame = layer.frames[data.currentFrame];
-        
-        // Ensure we are targeting the same relative element index
-        if (frame && frame.elements && path.elementIndex < frame.elements.length) {
-            const el = frame.elements[path.elementIndex];
-            el.selected = true; // Mark as selected
-            newSelection.push(el);
-        }
+        const el = layer?.frames[path.frameIndex]?.elements?.[path.elementIndex];
+        Logger.assert(!!el && el.libraryItem?.name === path.symbol,
+            `Could not restore '${path.symbol || 'selection'}' on layer ${path.layerIndex + 1}, frame ${path.frameIndex + 1}. Save the document before exporting.`);
+        el.selected = true;
+        newSelection.push(el);
     }
     
     // 4. Update document selection (JSFL often requires setting the array explicitly)
     if (newSelection.length > 0) {
         doc.selection = newSelection;
+        Logger.assert(doc.selection.length === newSelection.length,
+            `Animate restored ${doc.selection.length} of ${newSelection.length} selected items. Check locked and hidden layers.`);
     }
 };
 
@@ -323,6 +327,9 @@ const run = () => {
     const workingDir = PathUtil.parentPath(originalPath);
     const baseName = PathUtil.fileBaseName(originalPath);
     configureLogging(workingDir, baseName, originalPath);
+    if (config.rootScaleMultiplier !== 1 || config.transformRootBone) {
+        Logger.warning(`[Size] Exporting with Stage transform=${config.transformRootBone}, size multiplier=${config.rootScaleMultiplier}. Leave both size options off for Library symbol size.`);
+    }
 
     // --- CAPTURE STATE FROM ORIGINAL DOC ---
     const selectionData = getSelectionPaths(originalDoc);
@@ -546,7 +553,11 @@ const logConvertedStats = (converted:any):void => {
 const processDocument = (document: FlashDocument) => {
     const converter = new Converter(document, config);
     Logger.status('Converter created');
+    const selected = document.selection.length;
     const result = converter.convertSelection();
+    if (!config.mergeSkeletons && result.length !== selected) {
+        Logger.error(`Converted ${result.length} of ${selected} selected items. Check the symbol errors above.`);
+    }
 
     for (const skeleton of result) {
         Logger.status('Exporting skeleton: ' + skeleton.name);
@@ -566,7 +577,8 @@ const processDocument = (document: FlashDocument) => {
 
         const converted = config.outputFormat.convert(skeleton);
         logConvertedStats(converted);
-        FLfile.write(skeletonPath, JsonEncoder.stringify(converted));
+        Logger.assert(FLfile.write(skeletonPath, JsonEncoder.stringify(converted)),
+            `Failed to write '${skeleton.name}' to ${skeletonPath}. Check write access and disk space.`);
         Logger.status('Skeleton export completed');
     }
 };

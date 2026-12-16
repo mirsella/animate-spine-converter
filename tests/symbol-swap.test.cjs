@@ -76,9 +76,9 @@ test('the Area Tower artwork and pose swap together at strike and recovery', (t)
     }
 
     const attachments = animation.slots[`${boneName}_slot`].attachment;
-    for (const [frame, symbol] of [[6, idle], [7, attack], [19, attack], [20, idle]]) {
-        const key = attachments.find(({ time }) => Math.round(time * fps) === frame);
-        assert.equal(key.name, symbol);
+    for (const { frame, symbol } of samples) {
+        const key = attachments.findLast(({ time }) => Math.round(time * fps) <= frame);
+        assert.equal(key.name, symbol, `visible artwork at frame ${frame}`);
     }
 
     const translation = animation.bones[boneName].translate;

@@ -24,7 +24,17 @@ var PathUtil_1 = __webpack_require__(/*! ../utils/PathUtil */ "./source/utils/Pa
 var ShapeUtil_1 = __webpack_require__(/*! ../utils/ShapeUtil */ "./source/utils/ShapeUtil.ts");
 var StringUtil_1 = __webpack_require__(/*! ../utils/StringUtil */ "./source/utils/StringUtil.ts");
 var ConverterMap_1 = __webpack_require__(/*! ./ConverterMap */ "./source/core/ConverterMap.ts");
+var ConverterColor_1 = __webpack_require__(/*! ./ConverterColor */ "./source/core/ConverterColor.ts");
 var ConverterContextGlobal_1 = __webpack_require__(/*! ./ConverterContextGlobal */ "./source/core/ConverterContextGlobal.ts");
+// Read the instance before moving Animate's playhead or switching edit mode.
+function sampleTransform(element) {
+    return {
+        matrix: element.matrix,
+        transformX: element.transformX,
+        transformY: element.transformY,
+        color: element.colorMode ? ConverterColor_1.ConverterColor.fromElement(element) : null
+    };
+}
 var Converter = /** @class */ (function () {
     function Converter(document, config) {
         // Cache of spans already baked with convertToKeyframes().
@@ -814,14 +824,7 @@ var Converter = /** @class */ (function () {
             // return a sibling, so a mirrored pair would collapse onto one side.
             if ((frame.startFrame === frameIndex || frame.tweenType === 'none') && frame.elements && frame.elements.length > 0) {
                 var directEl = frame.elements[hints.elementIndex] || frame.elements[0];
-                var res = {
-                    matrix: directEl.matrix,
-                    transformX: directEl.transformX,
-                    transformY: directEl.transformY,
-                    colorAlpha: directEl.colorAlphaPercent,
-                    colorRed: directEl.colorRedPercent,
-                    colorMode: directEl.colorMode
-                };
+                var res = sampleTransform(directEl);
                 layer.locked = wasLocked;
                 layer.visible = wasVisible;
                 return res;
@@ -902,15 +905,7 @@ var Converter = /** @class */ (function () {
                     Logger_1.Logger.trace("    [LIVE_DBG] Selected '".concat(this.getElementDebugName(selected), "' @").concat(frameIndex, ": tx=").concat(sm.tx.toFixed(2), " ty=").concat(sm.ty.toFixed(2), " a=").concat(sm.a.toFixed(4), " d=").concat(sm.d.toFixed(4), " alpha=").concat(selected.colorAlphaPercent));
                     Logger_1.Logger.trace("    [LIVE_DBG] Selected props: x=".concat(((_c = selected.x) === null || _c === void 0 ? void 0 : _c.toFixed) ? selected.x.toFixed(2) : 'NA', " y=").concat(((_d = selected.y) === null || _d === void 0 ? void 0 : _d.toFixed) ? selected.y.toFixed(2) : 'NA', " transform=(").concat(((_e = selected.transformX) === null || _e === void 0 ? void 0 : _e.toFixed) ? selected.transformX.toFixed(2) : 'NA', ", ").concat(((_f = selected.transformY) === null || _f === void 0 ? void 0 : _f.toFixed) ? selected.transformY.toFixed(2) : 'NA', ") pivot=(").concat(((_h = (_g = selected.transformationPoint) === null || _g === void 0 ? void 0 : _g.x) === null || _h === void 0 ? void 0 : _h.toFixed) ? selected.transformationPoint.x.toFixed(2) : 'NA', ", ").concat(((_k = (_j = selected.transformationPoint) === null || _j === void 0 ? void 0 : _j.y) === null || _k === void 0 ? void 0 : _k.toFixed) ? selected.transformationPoint.y.toFixed(2) : 'NA', ") colorMode=").concat(selected.colorMode));
                 }
-                var res = {
-                    matrix: selected.matrix,
-                    transformX: selected.transformX,
-                    transformY: selected.transformY,
-                    // Capture live color data for debugging
-                    colorAlpha: selected.colorAlphaPercent,
-                    colorRed: selected.colorRedPercent,
-                    colorMode: selected.colorMode
-                };
+                var res = sampleTransform(selected);
                 layer.locked = wasLocked;
                 layer.visible = wasVisible;
                 return res;
@@ -963,8 +958,10 @@ var Converter = /** @class */ (function () {
                     var bakedFrame = bakedLayer ? bakedLayer.frames[frameIndex] : null;
                     if (bakedFrame && bakedFrame.elements && bakedFrame.elements.length > 0) {
                         var bakedEl = bakedFrame.elements[hints.elementIndex] || bakedFrame.elements[0];
-                        if (bakedFrame.elements.length > 1) {
-                            var expected = this.getElementDebugName(context.element);
+                        // Siblings can share the same drawing but have different tints.
+                        // Only search by name if baking moved the instance.
+                        var expected = this.getElementDebugName(context.element);
+                        if (bakedFrame.elements.length > 1 && this.getElementDebugName(bakedEl) !== expected) {
                             for (var i = 0; i < bakedFrame.elements.length; i++) {
                                 var cand = bakedFrame.elements[i];
                                 if (this.getElementDebugName(cand) === expected) {
@@ -977,14 +974,7 @@ var Converter = /** @class */ (function () {
                             var bm = bakedEl.matrix;
                             Logger_1.Logger.trace("    [LIVE_DBG] BakedEl '".concat(this.getElementDebugName(bakedEl), "' @").concat(frameIndex, ": tx=").concat(bm.tx.toFixed(2), " ty=").concat(bm.ty.toFixed(2), " a=").concat(bm.a.toFixed(4), " d=").concat(bm.d.toFixed(4), " alpha=").concat(bakedEl.colorAlphaPercent, " mode=").concat(bakedEl.colorMode));
                         }
-                        var res = {
-                            matrix: bakedEl.matrix,
-                            transformX: bakedEl.transformX,
-                            transformY: bakedEl.transformY,
-                            colorAlpha: bakedEl.colorAlphaPercent,
-                            colorRed: bakedEl.colorRedPercent,
-                            colorMode: bakedEl.colorMode
-                        };
+                        var res = sampleTransform(bakedEl);
                         layer.locked = wasLocked;
                         layer.visible = wasVisible;
                         return res;
@@ -1260,9 +1250,9 @@ var Converter = /** @class */ (function () {
             bones.push(bone);
     };
     Converter.prototype.convertElementLayer = function (context, layer, factory, allowBaking) {
-        var _a, _b, _c;
+        var _a, _b, _c, _d;
         if (allowBaking === void 0) { allowBaking = true; }
-        var _d = context.global, label = _d.label, stageType = _d.stageType, frameRate = _d.frameRate;
+        var _e = context.global, label = _e.label, stageType = _e.stageType, frameRate = _e.frameRate;
         var start = 0, end = layer.frames.length - 1;
         var indent = this.getIndent(context.recursionDepth);
         var isNestedFlattening = false;
@@ -1375,21 +1365,7 @@ var Converter = /** @class */ (function () {
                         Logger_1.Logger.trace("".concat(indent, "    [LIVE] Sampled '").concat(elName, "' at frame ").concat(start, ": tx=").concat(live.matrix.tx.toFixed(2), " ty=").concat(live.matrix.ty.toFixed(2)));
                         matrixOverride = live.matrix;
                         positionOverride = { x: live.transformX, y: live.transformY };
-                        // Capture live color (alpha/tint) for nested symbols too.
-                        // Without this, nested motion tweens often snap opacity at the end.
-                        if (live.colorMode) {
-                            colorOverride = {
-                                visible: el.visible !== undefined ? el.visible : true,
-                                alphaPercent: live.colorAlpha !== undefined ? live.colorAlpha : 100,
-                                alphaAmount: 0,
-                                redPercent: live.colorRed !== undefined ? live.colorRed : 100,
-                                redAmount: 0,
-                                greenPercent: 100,
-                                greenAmount: 0,
-                                bluePercent: 100,
-                                blueAmount: 0
-                            };
-                        }
+                        colorOverride = live.color;
                     }
                     else {
                         Logger_1.Logger.trace("".concat(indent, "    [LIVE] Sampling failed for '").concat(elName, "' at frame ").concat(start, ". Using context matrix."));
@@ -1630,7 +1606,7 @@ var Converter = /** @class */ (function () {
                             var savedFrame = context.frame;
                             bakedData = this_2.getLiveTransform(context.switchContextFrame(frame).switchContextElement(el), i);
                             if (bakedData && Logger_1.Logger.isTraceEnabled()) {
-                                Logger_1.Logger.trace("".concat(indent, "    [BAKE] '").concat(elName, "' frame ").concat(i, ": Matrix=[a:").concat(bakedData.matrix.a.toFixed(3), ", b:").concat(bakedData.matrix.b.toFixed(3), ", c:").concat(bakedData.matrix.c.toFixed(3), ", d:").concat(bakedData.matrix.d.toFixed(3), ", tx:").concat(bakedData.matrix.tx.toFixed(2), ", ty:").concat(bakedData.matrix.ty.toFixed(2), "] Alpha=").concat(bakedData.colorAlpha));
+                                Logger_1.Logger.trace("".concat(indent, "    [BAKE] '").concat(elName, "' frame ").concat(i, ": Matrix=[a:").concat(bakedData.matrix.a.toFixed(3), ", b:").concat(bakedData.matrix.b.toFixed(3), ", c:").concat(bakedData.matrix.c.toFixed(3), ", d:").concat(bakedData.matrix.d.toFixed(3), ", tx:").concat(bakedData.matrix.tx.toFixed(2), ", ty:").concat(bakedData.matrix.ty.toFixed(2), "] Alpha=").concat((_c = bakedData.color) === null || _c === void 0 ? void 0 : _c.alphaPercent));
                             }
                             // RESTORE CONTEXT STATE
                             context.element = savedElement;
@@ -1689,7 +1665,8 @@ var Converter = /** @class */ (function () {
                                 var freshLayer = timeline.layers[layerIdx];
                                 var freshFrame = freshLayer.frames[i];
                                 if (freshFrame.elements.length > 0) {
-                                    var bakedEl = freshFrame.elements[0];
+                                    var bakedEl = freshFrame.elements[eIdx];
+                                    Logger_1.Logger.assert(!!bakedEl, "Missing baked element ".concat(eIdx, " on layer '").concat(layer.name, "' at frame ").concat(i, " ('").concat(elName, "')"));
                                     // EXTENDED DEBUGGING FOR DEPTH 0 BAKING
                                     if (elName.toLowerCase().indexOf('yellow') !== -1 || elName.toLowerCase().indexOf('glow') !== -1) {
                                         var filtersLog = "None";
@@ -1709,14 +1686,7 @@ var Converter = /** @class */ (function () {
                                             }
                                         }
                                     }
-                                    bakedData = {
-                                        matrix: bakedEl.matrix,
-                                        transformX: bakedEl.transformX,
-                                        transformY: bakedEl.transformY,
-                                        colorAlpha: bakedEl.colorAlphaPercent,
-                                        colorMode: bakedEl.colorMode,
-                                        colorRed: bakedEl.colorRedPercent // Capture red for tint checks
-                                    };
+                                    bakedData = sampleTransform(bakedEl);
                                 }
                             }
                             catch (e) {
@@ -1735,13 +1705,7 @@ var Converter = /** @class */ (function () {
                                 el.selected = true;
                                 if (this_2._document.selection.length > 0) {
                                     var proxy = this_2._document.selection[0];
-                                    bakedData = {
-                                        matrix: proxy.matrix,
-                                        transformX: proxy.transformX,
-                                        transformY: proxy.transformY,
-                                        colorAlpha: proxy.colorAlphaPercent,
-                                        colorMode: proxy.colorMode
-                                    };
+                                    bakedData = sampleTransform(proxy);
                                 }
                             }
                             layer.locked = wasLocked;
@@ -1756,27 +1720,9 @@ var Converter = /** @class */ (function () {
                 }
                 var finalMatrixOverride = null;
                 var finalPositionOverride = null;
-                // Capture Color Override from Baked Data
-                var finalColorOverride = null;
                 var sourceMatrix = bakedData ? bakedData.matrix : el.matrix;
                 var sourceTransX = bakedData ? bakedData.transformX : el.transformX;
                 var sourceTransY = bakedData ? bakedData.transformY : el.transformY;
-                if (bakedData && bakedData.colorMode) {
-                    // Normalize Color Data
-                    finalColorOverride = {
-                        visible: el.visible, // Baked element should be visible
-                        alphaPercent: bakedData.colorAlpha !== undefined ? bakedData.colorAlpha : 100,
-                        alphaAmount: 0, // JSFL live selection doesn't easily expose advanced color amounts, assume 0 for amount if unavailable
-                        redPercent: bakedData.colorRed !== undefined ? bakedData.colorRed : 100,
-                        redAmount: 0,
-                        greenPercent: 100, // Partial capture in getLiveTransform, assuming uniformed tint if RGB not fully exposed
-                        greenAmount: 0,
-                        bluePercent: 100,
-                        blueAmount: 0
-                    };
-                    // If we have full color mode support (alpha/tint), refine above. 
-                    // For now, mapping alpha is the critical part for the reported bug.
-                }
                 if (parentMat) {
                     finalMatrixOverride = this_2.concatMatrix(sourceMatrix, parentMat);
                     finalPositionOverride = {
@@ -1788,13 +1734,12 @@ var Converter = /** @class */ (function () {
                     finalMatrixOverride = sourceMatrix;
                     finalPositionOverride = { x: sourceTransX, y: sourceTransY };
                 }
-                // Pass finalColorOverride to createBone
-                var sub = context.switchContextFrame(frame).createBone(el, time, finalMatrixOverride, finalPositionOverride, finalColorOverride);
+                var sub = context.switchContextFrame(frame).createBone(el, time, finalMatrixOverride, finalPositionOverride, bakedData === null || bakedData === void 0 ? void 0 : bakedData.color);
                 // Register bone to layer for visibility tracking (Structure Phase or Animation Phase if missed)
                 this_2.registerLayerBone(context, layer, sub.bone);
                 sub.internalFrame = i; // Fix: Pass current loop index as internal frame for nested time resolution
                 if (Logger_1.Logger.isTraceEnabled())
-                    Logger_1.Logger.trace("".concat(indent, "    [INTERNAL] Passed internal frame ").concat(i, " to child '").concat(el.name || ((_c = el.libraryItem) === null || _c === void 0 ? void 0 : _c.name) || '<anon>', "'"));
+                    Logger_1.Logger.trace("".concat(indent, "    [INTERNAL] Passed internal frame ").concat(i, " to child '").concat(el.name || ((_d = el.libraryItem) === null || _d === void 0 ? void 0 : _d.name) || '<anon>', "'"));
                 if (el.elementType === 'instance' && el.instanceType === 'symbol' && stageType === "animation" /* ConverterStageType.ANIMATION */) {
                     var instance = el;
                     var firstFrameOffset = (instance.firstFrame || 0) / frameRate;
@@ -2050,18 +1995,21 @@ var ConverterColor = /** @class */ (function () {
         this._data = data;
     }
     ConverterColor.fromElement = function (element) {
+        var _a, _b, _c, _d, _e, _f, _g, _h;
         if (!element)
             return null;
         return {
             visible: element.visible,
-            alphaPercent: element.colorAlphaPercent,
-            alphaAmount: element.colorAlphaAmount,
-            redPercent: element.colorRedPercent,
-            redAmount: element.colorRedAmount,
-            greenPercent: element.colorGreenPercent,
-            greenAmount: element.colorGreenAmount,
-            bluePercent: element.colorBluePercent,
-            blueAmount: element.colorBlueAmount
+            // Some JSFL proxies expose only the channels changed by a color effect.
+            // An omitted multiplier is identity; an explicit zero is a full tint.
+            alphaPercent: (_a = element.colorAlphaPercent) !== null && _a !== void 0 ? _a : 100,
+            alphaAmount: (_b = element.colorAlphaAmount) !== null && _b !== void 0 ? _b : 0,
+            redPercent: (_c = element.colorRedPercent) !== null && _c !== void 0 ? _c : 100,
+            redAmount: (_d = element.colorRedAmount) !== null && _d !== void 0 ? _d : 0,
+            greenPercent: (_e = element.colorGreenPercent) !== null && _e !== void 0 ? _e : 100,
+            greenAmount: (_f = element.colorGreenAmount) !== null && _f !== void 0 ? _f : 0,
+            bluePercent: (_g = element.colorBluePercent) !== null && _g !== void 0 ? _g : 100,
+            blueAmount: (_h = element.colorBlueAmount) !== null && _h !== void 0 ? _h : 0
         };
     };
     ConverterColor.prototype.blend = function (element, overrideData) {
@@ -2338,22 +2286,15 @@ var ConverterContextGlobal = /** @class */ (function (_super) {
     }
     ConverterContextGlobal.getScaleMultiplier = function (config) {
         var value = config.rootScaleMultiplier;
-        return typeof value === 'number' && isFinite(value) && value > 0 ? value : 1;
-    };
-    ConverterContextGlobal.applyRootScaleMultiplier = function (bone, multiplier) {
-        if (multiplier === 1) {
-            return;
-        }
-        var baseScaleX = typeof bone.scaleX === 'number' && isFinite(bone.scaleX) ? bone.scaleX : 1;
-        var baseScaleY = typeof bone.scaleY === 'number' && isFinite(bone.scaleY) ? bone.scaleY : 1;
-        bone.scaleX = baseScaleX * multiplier;
-        bone.scaleY = baseScaleY * multiplier;
+        if (value === undefined)
+            return 1;
+        Logger_1.Logger.assert(typeof value === 'number' && isFinite(value) && value > 0, "Invalid rootScaleMultiplier '".concat(value, "': expected a positive finite number."));
+        return value;
     };
     ConverterContextGlobal.initializeGlobal = function (element, config, frameRate, skeleton, cache) {
-        var _a;
+        var _a, _b, _c, _d, _e, _f;
         if (skeleton === void 0) { skeleton = null; }
         if (cache === void 0) { cache = null; }
-        var transform = new SpineTransformMatrix_1.SpineTransformMatrix(element);
         var rootScaleMultiplier = ConverterContextGlobal.getScaleMultiplier(config);
         var libraryItem = element.libraryItem;
         Logger_1.Logger.assert(libraryItem || element.name || ((_a = element.layer) === null || _a === void 0 ? void 0 : _a.name), "Root element must have a libraryItem, name, or layer name. Got elementType=".concat(element.elementType));
@@ -2391,21 +2332,16 @@ var ConverterContextGlobal = /** @class */ (function (_super) {
         if (Logger_1.Logger.isTraceEnabled()) {
             Logger_1.Logger.trace("[Global] Root: ".concat(context.skeleton.name, " anchor=(").concat(element.transformationPoint.x.toFixed(2), ", ").concat(element.transformationPoint.y.toFixed(2), ")"));
         }
-        if (config.transformRootBone) {
-            SpineAnimationHelper_1.SpineAnimationHelper.applyBoneTransform(context.bone, transform);
+        // Stage instances are often resized just to fit the export sheet.
+        // Only inherit that placement when explicitly exporting the full transform.
+        var stage = config.transformRootBone ? new SpineTransformMatrix_1.SpineTransformMatrix(element) : null;
+        if (stage) {
+            SpineAnimationHelper_1.SpineAnimationHelper.applyBoneTransform(context.bone, stage);
         }
-        else if (transform.scaleX !== 1 || transform.scaleY !== 1) {
-            SpineAnimationHelper_1.SpineAnimationHelper.applyBoneTransform(context.bone, {
-                rotation: 0,
-                scaleX: transform.scaleX,
-                scaleY: transform.scaleY,
-                shearX: 0,
-                shearY: 0,
-                x: 0,
-                y: 0,
-            });
-        }
-        ConverterContextGlobal.applyRootScaleMultiplier(context.bone, rootScaleMultiplier);
+        // Merged symbols can share this bone. Never scale the previous symbol's result.
+        context.bone.scaleX = ((_b = stage === null || stage === void 0 ? void 0 : stage.scaleX) !== null && _b !== void 0 ? _b : 1) * rootScaleMultiplier;
+        context.bone.scaleY = ((_c = stage === null || stage === void 0 ? void 0 : stage.scaleY) !== null && _c !== void 0 ? _c : 1) * rootScaleMultiplier;
+        Logger_1.Logger.debug("[Global] ".concat(name, ": raster=").concat((_d = config.rasterExportScale) !== null && _d !== void 0 ? _d : 1, ", stageTransform=").concat(!!config.transformRootBone, ", multiplier=").concat(rootScaleMultiplier, ", root=(").concat((_e = context.bone.scaleX) !== null && _e !== void 0 ? _e : 1, ", ").concat((_f = context.bone.scaleY) !== null && _f !== void 0 ? _f : 1, ")"));
         return context;
     };
     ConverterContextGlobal.initializeCache = function () {
@@ -3467,11 +3403,12 @@ exports.SpineRegionAttachment = SpineRegionAttachment;
 /*!******************************************************!*\
   !*** ./source/spine/formats/SpineFormatOptimizer.ts ***!
   \******************************************************/
-/***/ (function(__unused_webpack_module, exports) {
+/***/ (function(__unused_webpack_module, exports, __webpack_require__) {
 
 
 
 exports.SpineFormatOptimizer = void 0;
+var Logger_1 = __webpack_require__(/*! ../../logger/Logger */ "./source/logger/Logger.ts");
 var SpineFormatOptimizer = /** @class */ (function () {
     function SpineFormatOptimizer() {
         var _a;
@@ -3521,6 +3458,22 @@ var SpineFormatOptimizer = /** @class */ (function () {
         return false;
     };
     //-----------------------------------
+    SpineFormatOptimizer.prototype.compactAttachments = function (slotName, frames) {
+        // Wait until export: symbol swaps can still rewrite earlier keys while sampling.
+        // A null name hides the slot. The last key also sets the clip's duration.
+        var kept = 1;
+        for (var i = 1; i < frames.length; i++) {
+            var frame = frames[i];
+            var previous = frames[i - 1];
+            if (frame.time < previous.time) {
+                Logger_1.Logger.assert(false, "Out-of-order attachment keys in slot '".concat(slotName, "': ").concat(frame.time, " after ").concat(previous.time));
+            }
+            if (i === frames.length - 1 || frame.name !== previous.name) {
+                frames[kept++] = frame;
+            }
+        }
+        frames.length = kept;
+    };
     SpineFormatOptimizer.prototype.optimizeTimeline = function (group) {
         var timelines = group.timelines;
         for (var index = 0; index < timelines.length; index++) {
@@ -3528,6 +3481,9 @@ var SpineFormatOptimizer = /** @class */ (function () {
             if (this.isEmptyTimeline(group, timeline)) {
                 timelines.splice(index, 1);
                 index--;
+            }
+            else if (timeline.type === "attachment" /* SpineTimelineType.ATTACHMENT */) {
+                this.compactAttachments(group.slot.name, timeline.frames);
             }
         }
     };
@@ -6621,8 +6577,8 @@ var booleanSetting = function (key, label, defaultValue) { return ({
     setValue: function (value) { config[key] = value; }
 }); };
 var NUMBER_SETTINGS = [
-    numberSetting('rasterExportScale', 'Raster export scale', 1),
-    numberSetting('rootScaleMultiplier', 'Root/world scale multiplier', 1)
+    numberSetting('rasterExportScale', 'PNG resolution (density)', 1),
+    numberSetting('rootScaleMultiplier', 'Skeleton size multiplier', 1)
 ];
 var BOOLEAN_SETTING_GROUPS = [
     {
@@ -6637,7 +6593,7 @@ var BOOLEAN_SETTING_GROUPS = [
     {
         title: 'Structure and transforms',
         settings: [
-            booleanSetting('transformRootBone', 'Apply full root transform', false),
+            booleanSetting('transformRootBone', 'Use Stage position, scale and rotation', false),
             booleanSetting('mergeSkeletons', 'Merge selected skeletons', false),
             booleanSetting('mergeSkeletonsRootBone', 'Keep root bone when merging skeletons', false)
         ]
@@ -6659,9 +6615,9 @@ var buildExportSettingsPanelXml = function () {
         '<?xml version="1.0" encoding="utf-8"?>',
         '<dialog title="Spine Export Settings" buttons="accept,cancel">',
         '  <vbox>',
-        '    <label value="Adjust export settings for this export run." />',
-        '    <label value="Raster export scale changes PNG density only." />',
-        '    <label value="Root/world scale multiplier changes final skeleton size." />',
+        '    <label value="Default: export at the original Library symbol size." />',
+        '    <label value="For sharper artwork, change PNG resolution only." />',
+        '    <checkbox id="resizeSkeleton" label="Resize skeleton using the size multiplier" checked="false" />',
         '    <separator />'
     ];
     for (var i = 0; i < NUMBER_SETTINGS.length; i++) {
@@ -6728,6 +6684,9 @@ var promptExportSettings = function () {
         return false;
     }
     applyExportSettingsDialog(dialog);
+    if (!parsePanelBoolean(dialog.resizeSkeleton, false)) {
+        config.rootScaleMultiplier = 1;
+    }
     return true;
 };
 var configureLogging = function (workingDir, baseName, originalPath) {
@@ -6754,6 +6713,7 @@ var configureLogging = function (workingDir, baseName, originalPath) {
     }
 };
 var getSelectionPaths = function (doc) {
+    var _a;
     var paths = [];
     var timeline = doc.getTimeline();
     // Default to frame 0 if undefined, though it should be defined
@@ -6773,15 +6733,18 @@ var getSelectionPaths = function (doc) {
                     paths.push({
                         layerIndex: l,
                         frameIndex: currentFrame,
-                        elementIndex: e
+                        elementIndex: e,
+                        symbol: (_a = frame.elements[e].libraryItem) === null || _a === void 0 ? void 0 : _a.name
                     });
                 }
             }
         }
     }
+    Logger_1.Logger.assert(paths.length === doc.selection.length, "Located ".concat(paths.length, " of ").concat(doc.selection.length, " selected items on frame ").concat(currentFrame + 1, ". Save the document and select the symbols on the main timeline."));
     return { paths: paths, currentFrame: currentFrame };
 };
 var applySelectionPaths = function (doc, data) {
+    var _a, _b, _c;
     var timeline = doc.getTimeline();
     // 1. Restore Playhead
     timeline.currentFrame = data.currentFrame;
@@ -6790,22 +6753,18 @@ var applySelectionPaths = function (doc, data) {
     var layers = timeline.layers;
     var newSelection = [];
     // 3. Find and select elements
-    for (var _i = 0, _a = data.paths; _i < _a.length; _i++) {
-        var path = _a[_i];
-        if (path.layerIndex >= layers.length)
-            continue;
+    for (var _i = 0, _d = data.paths; _i < _d.length; _i++) {
+        var path = _d[_i];
         var layer = layers[path.layerIndex];
-        var frame = layer.frames[data.currentFrame];
-        // Ensure we are targeting the same relative element index
-        if (frame && frame.elements && path.elementIndex < frame.elements.length) {
-            var el = frame.elements[path.elementIndex];
-            el.selected = true; // Mark as selected
-            newSelection.push(el);
-        }
+        var el = (_b = (_a = layer === null || layer === void 0 ? void 0 : layer.frames[path.frameIndex]) === null || _a === void 0 ? void 0 : _a.elements) === null || _b === void 0 ? void 0 : _b[path.elementIndex];
+        Logger_1.Logger.assert(!!el && ((_c = el.libraryItem) === null || _c === void 0 ? void 0 : _c.name) === path.symbol, "Could not restore '".concat(path.symbol || 'selection', "' on layer ").concat(path.layerIndex + 1, ", frame ").concat(path.frameIndex + 1, ". Save the document before exporting."));
+        el.selected = true;
+        newSelection.push(el);
     }
     // 4. Update document selection (JSFL often requires setting the array explicitly)
     if (newSelection.length > 0) {
         doc.selection = newSelection;
+        Logger_1.Logger.assert(doc.selection.length === newSelection.length, "Animate restored ".concat(doc.selection.length, " of ").concat(newSelection.length, " selected items. Check locked and hidden layers."));
     }
 };
 var run = function () {
@@ -6825,6 +6784,9 @@ var run = function () {
     var workingDir = PathUtil_1.PathUtil.parentPath(originalPath);
     var baseName = PathUtil_1.PathUtil.fileBaseName(originalPath);
     configureLogging(workingDir, baseName, originalPath);
+    if (config.rootScaleMultiplier !== 1 || config.transformRootBone) {
+        Logger_1.Logger.warning("[Size] Exporting with Stage transform=".concat(config.transformRootBone, ", size multiplier=").concat(config.rootScaleMultiplier, ". Leave both size options off for Library symbol size."));
+    }
     // --- CAPTURE STATE FROM ORIGINAL DOC ---
     var selectionData = getSelectionPaths(originalDoc);
     if (selectionData.paths.length === 0) {
@@ -7032,7 +6994,11 @@ var logConvertedStats = function (converted) {
 var processDocument = function (document) {
     var converter = new Converter_1.Converter(document, config);
     Logger_1.Logger.status('Converter created');
+    var selected = document.selection.length;
     var result = converter.convertSelection();
+    if (!config.mergeSkeletons && result.length !== selected) {
+        Logger_1.Logger.error("Converted ".concat(result.length, " of ").concat(selected, " selected items. Check the symbol errors above."));
+    }
     for (var _i = 0, result_1 = result; _i < result_1.length; _i++) {
         var skeleton = result_1[_i];
         Logger_1.Logger.status('Exporting skeleton: ' + skeleton.name);
@@ -7048,7 +7014,7 @@ var processDocument = function (document) {
         Logger_1.Logger.status('Writing skeleton: ' + skeletonPath);
         var converted = config.outputFormat.convert(skeleton);
         logConvertedStats(converted);
-        FLfile.write(skeletonPath, JsonEncoder_1.JsonEncoder.stringify(converted));
+        Logger_1.Logger.assert(FLfile.write(skeletonPath, JsonEncoder_1.JsonEncoder.stringify(converted)), "Failed to write '".concat(skeleton.name, "' to ").concat(skeletonPath, ". Check write access and disk space."));
         Logger_1.Logger.status('Skeleton export completed');
     }
 };

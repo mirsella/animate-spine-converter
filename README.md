@@ -32,6 +32,39 @@ Several examples of converted animations are available [here](https://dmn-chumak
 - open Spine > "Import Data..." and select converted **.json** file;
 - **animation will be imported to Spine project**.
 
+### Symbol size
+
+The default export uses the Library symbol at 100%, even if you resized its
+instance on the Stage. Transforms inside the symbol still animate as authored.
+For denser artwork, set **PNG resolution (density)** to `2` and leave both
+size options off. This does not double the skeleton.
+
+To change the size deliberately, enable **Resize skeleton using the size
+multiplier** and enter a factor (`2` doubles the size). **Use Stage position,
+scale and rotation** also applies the selected instance's transform. If you turn
+on both options, their scales multiply. Earlier versions copied Stage scale
+even with the Stage transform disabled. To keep just that uniform scale, use
+the size multiplier.
+
+### Sharing a drawing across colors
+
+For a flat effect, use one white Library symbol with transparent edges. Apply
+Color Effect to each instance. With the default shared images folder, the
+converter exports the drawing once and writes each instance's color and opacity
+to its Spine slot. Motion tweens can change that color over time.
+
+Spine's standard tint multiplies the drawing's colors. An Animate tint that adds
+color to dark pixels can look different on shaded artwork. Keep distinct
+painted highlights and gradients when they're part of the design. The converter
+doesn't try to infer tints by comparing separate images.
+
+### Held artwork
+
+When a slot shows the same drawing for several frames, the exporter keeps the
+first key, every change of drawing or visibility, and the final key for timing.
+This happens automatically in all supported Spine versions. Repeated events
+and keys that control motion or color are separate from these holds.
+
 ### Mirrored poses
 
 The converter exports scale sign changes between adjacent source frames as stepped
@@ -63,7 +96,8 @@ Replacing the script does not update JSON files that were already exported.
 - exportFrameCommentsAsEvents;
 - exportShapes;
 - exportTextAsShapes;
-- shapeExportScale;
+- rasterExportScale;
+- rootScaleMultiplier;
 - mergeShapes;
 - exportImages;
 - mergeImages.

@@ -1,7 +1,6 @@
 import { SpineAnimation } from '../spine/SpineAnimation';
 import { Logger } from '../logger/Logger';
 import { SpineAnimationHelper } from '../spine/SpineAnimationHelper';
-import { SpineBone } from '../spine/SpineBone';
 import { SpineImage } from '../spine/SpineImage';
 import { SpineSkeleton } from '../spine/SpineSkeleton';
 import { SpineSlot } from '../spine/SpineSlot';
@@ -64,22 +63,13 @@ export class ConverterContextGlobal extends ConverterContext {
 
     private static getScaleMultiplier(config:ConverterConfig):number {
         const value = config.rootScaleMultiplier;
-        return typeof value === 'number' && isFinite(value) && value > 0 ? value : 1;
-    }
-
-    private static applyRootScaleMultiplier(bone:SpineBone, multiplier:number):void {
-        if (multiplier === 1) {
-            return;
-        }
-
-        const baseScaleX = typeof bone.scaleX === 'number' && isFinite(bone.scaleX) ? bone.scaleX : 1;
-        const baseScaleY = typeof bone.scaleY === 'number' && isFinite(bone.scaleY) ? bone.scaleY : 1;
-        bone.scaleX = baseScaleX * multiplier;
-        bone.scaleY = baseScaleY * multiplier;
+        if (value === undefined) return 1;
+        Logger.assert(typeof value === 'number' && isFinite(value) && value > 0,
+            `Invalid rootScaleMultiplier '${value}': expected a positive finite number.`);
+        return value;
     }
 
     public static initializeGlobal(element:FlashElement, config:ConverterConfig, frameRate:number, skeleton:SpineSkeleton = null, cache:ConverterContextGlobal = null):ConverterContextGlobal {
-        const transform = new SpineTransformMatrix(element);
         const rootScaleMultiplier = ConverterContextGlobal.getScaleMultiplier(config);
         const libraryItem = (element as any).libraryItem;
         Logger.assert(libraryItem || element.name || element.layer?.name, 
@@ -127,21 +117,17 @@ export class ConverterContextGlobal extends ConverterContext {
             Logger.trace(`[Global] Root: ${context.skeleton.name} anchor=(${element.transformationPoint.x.toFixed(2)}, ${element.transformationPoint.y.toFixed(2)})`);
         }
 
-        if (config.transformRootBone) {
-            SpineAnimationHelper.applyBoneTransform(context.bone, transform);
-        } else if (transform.scaleX !== 1 || transform.scaleY !== 1) {
-            SpineAnimationHelper.applyBoneTransform(context.bone, {
-                rotation: 0,
-                scaleX: transform.scaleX,
-                scaleY: transform.scaleY,
-                shearX: 0,
-                shearY: 0,
-                x: 0,
-                y: 0,
-            });
+        // Stage instances are often resized just to fit the export sheet.
+        // Only inherit that placement when explicitly exporting the full transform.
+        const stage = config.transformRootBone ? new SpineTransformMatrix(element) : null;
+        if (stage) {
+            SpineAnimationHelper.applyBoneTransform(context.bone, stage);
         }
 
-        ConverterContextGlobal.applyRootScaleMultiplier(context.bone, rootScaleMultiplier);
+        // Merged symbols can share this bone. Never scale the previous symbol's result.
+        context.bone.scaleX = (stage?.scaleX ?? 1) * rootScaleMultiplier;
+        context.bone.scaleY = (stage?.scaleY ?? 1) * rootScaleMultiplier;
+        Logger.debug(`[Global] ${name}: raster=${config.rasterExportScale ?? 1}, stageTransform=${!!config.transformRootBone}, multiplier=${rootScaleMultiplier}, root=(${context.bone.scaleX ?? 1}, ${context.bone.scaleY ?? 1})`);
 
         return context;
     }

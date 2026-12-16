@@ -25,14 +25,16 @@ export class ConverterColor {
         if (!element) return null;
         return {
             visible: element.visible,
-            alphaPercent: element.colorAlphaPercent,
-            alphaAmount: element.colorAlphaAmount,
-            redPercent: element.colorRedPercent,
-            redAmount: element.colorRedAmount,
-            greenPercent: element.colorGreenPercent,
-            greenAmount: element.colorGreenAmount,
-            bluePercent: element.colorBluePercent,
-            blueAmount: element.colorBlueAmount
+            // Some JSFL proxies expose only the channels changed by a color effect.
+            // An omitted multiplier is identity; an explicit zero is a full tint.
+            alphaPercent: element.colorAlphaPercent ?? 100,
+            alphaAmount: element.colorAlphaAmount ?? 0,
+            redPercent: element.colorRedPercent ?? 100,
+            redAmount: element.colorRedAmount ?? 0,
+            greenPercent: element.colorGreenPercent ?? 100,
+            greenAmount: element.colorGreenAmount ?? 0,
+            bluePercent: element.colorBluePercent ?? 100,
+            blueAmount: element.colorBlueAmount ?? 0
         };
     }
 
