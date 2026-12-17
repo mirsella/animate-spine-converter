@@ -15,6 +15,7 @@ export class SpineSlot {
     public attachment:SpineAttachment;
     public blend:SpineBlendMode;
     public color:string;
+    public dark?:string;
     /** Global order of this slot's latest attachment key; see ConverterContextGlobal.attachmentKeySerial. */
     public attachmentKeySerial:number;
 

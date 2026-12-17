@@ -86,7 +86,7 @@ export class SpineAnimation {
     private copyFrame(target:SpineTimelineFrame, source:SpineTimelineFrame):void {
         target.angle = source.angle;
         target.name = source.name;
-        target.color = source.color;
+        target.tint = source.tint;
         target.x = source.x;
         target.y = source.y;
     }

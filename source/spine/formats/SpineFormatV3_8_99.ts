@@ -12,6 +12,7 @@ import { SpineSlot } from '../SpineSlot';
 import { SpineTimeline } from '../timeline/SpineTimeline';
 import { SpineTimelineFrame } from '../timeline/SpineTimelineFrame';
 import { SpineTimelineGroup } from '../timeline/SpineTimelineGroup';
+import { SpineTimelineGroupSlot } from '../timeline/SpineTimelineGroupSlot';
 import { SpineAttachmentType } from '../types/SpineAttachmentType';
 import { SpineTimelineType } from '../types/SpineTimelineType';
 import { SpineFormat } from './SpineFormat';
@@ -460,7 +461,6 @@ export class SpineFormatV3_8_99 implements SpineFormat {
             time: frame.time,
             angle: frame.angle,
             name: frame.name,
-            color: frame.color,
             x: frame.x,
             y: frame.y != null && flipY ? frame.y * SpineFormatV3_8_99.Y_FLIP : frame.y
         });
@@ -485,13 +485,40 @@ export class SpineFormatV3_8_99 implements SpineFormat {
         return result;
     }
 
+    protected colorTimelineName(twoColor:boolean):string {
+        return twoColor ? 'twoColor' : 'color';
+    }
+
+    protected colorCurve(frame:SpineTimelineFrame, next:SpineTimelineFrame, twoColor:boolean):any {
+        return this.convertTimelineFrameCurve(frame);
+    }
+
+    private convertColors(frames:SpineTimelineFrame[], twoColor:boolean):any[] {
+        const result:any[] = [];
+        for (let i = 0; i < frames.length; i++) {
+            const frame = frames[i];
+            const next = frames[i + 1];
+            result.push(JsonFormatUtil.cleanObject({
+                time: frame.time,
+                ...(twoColor ? frame.tint : { color: frame.tint.light }),
+                ...(next ? this.colorCurve(frame, next, twoColor) : {})
+            }));
+        }
+        return result;
+    }
+
     public convertTimelineGroup(group:SpineTimelineGroup):any {
         this.optimizer.optimizeTimeline(group);
 
         const result:any = {};
 
         for (const timeline of group.timelines) {
-            result[timeline.type] = this.convertTimeline(timeline);
+            if (timeline.type === SpineTimelineType.COLOR) {
+                const twoColor = (group as SpineTimelineGroupSlot).slot.dark != null;
+                result[this.colorTimelineName(twoColor)] = this.convertColors(timeline.frames, twoColor);
+            } else {
+                result[timeline.type] = this.convertTimeline(timeline);
+            }
         }
 
         return result;
@@ -604,7 +631,8 @@ export class SpineFormatV3_8_99 implements SpineFormat {
             bone: (slot.bone != null) ? slot.bone.name : null,
             attachment: (slot.attachment != null) ? slot.attachment.name : null,
             blend: slot.blend,
-            color: slot.color
+            color: slot.color,
+            dark: slot.dark
         });
     }
 

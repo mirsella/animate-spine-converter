@@ -120,7 +120,7 @@ export class ConverterContext {
         
         const elName = element.name || element.libraryItem?.name || '';
         if (elName.indexOf('yellow') !== -1 || elName.indexOf('glow') !== -1) {
-             Logger.debug(`[DEBUG_CTX] Created Bone Context for '${elName}': Color=${context.color.merge()} Time=${context.time.toFixed(3)} ParentTime=${this.time.toFixed(3)}`);
+             Logger.debug(`[DEBUG_CTX] Created Bone Context for '${elName}': Color=${context.color.merge().light} Time=${context.time.toFixed(3)} ParentTime=${this.time.toFixed(3)}`);
         }
 
         context.layer = this.layer;
@@ -214,9 +214,11 @@ export class ConverterContext {
             context.blendMode = this.blendMode;
         }
 
+        const tint = context.color.merge();
         if (context.slot.initialized === false) {
             context.slot.initialized = true;
-            context.slot.color = context.color.merge();
+            context.slot.color = tint.light;
+            if (tint.dark !== '000000') context.slot.dark = tint.dark;
             context.slot.blend = context.blendMode;
 
             if (context.layer != null) {
@@ -235,7 +237,7 @@ export class ConverterContext {
                 context.global.animation,
                 context.slot,
                 context,
-                context.color.merge(),
+                tint,
                 context.time
             );
         }

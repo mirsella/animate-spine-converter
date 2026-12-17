@@ -1,3 +1,4 @@
+import { SlotTint } from '../../core/ConverterColor';
 import { SpineCurveType } from './SpineCurveType';
 
 export class SpineTimelineFrame {
@@ -5,7 +6,7 @@ export class SpineTimelineFrame {
     public curve:SpineCurveType;
     public angle:number;
     public name:string;
-    public color:string;
+    public tint:SlotTint;
     public x:number;
     public y:number;
 

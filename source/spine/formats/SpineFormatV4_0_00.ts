@@ -1,7 +1,7 @@
 import { JsonFormatUtil } from '../../utils/JsonFormatUtil';
+import { NumberUtil } from '../../utils/NumberUtil';
 import { SpineTimeline } from '../timeline/SpineTimeline';
 import { SpineTimelineFrame } from '../timeline/SpineTimelineFrame';
-import { SpineTimelineGroup } from '../timeline/SpineTimelineGroup';
 import { SpineTimelineType } from '../types/SpineTimelineType';
 import { SpineFormatV3_8_99 } from './SpineFormatV3_8_99';
 
@@ -37,7 +37,6 @@ export class SpineFormatV4_0_00 extends SpineFormatV3_8_99 {
             const isTranslate = timeline.type === SpineTimelineType.TRANSLATE;
             const isScale = timeline.type === SpineTimelineType.SCALE;
             const isShear = timeline.type === SpineTimelineType.SHEAR;
-            const isColor = timeline.type === SpineTimelineType.COLOR;
             const isAttachment = timeline.type === SpineTimelineType.ATTACHMENT;
 
             const frame:any = {
@@ -54,8 +53,6 @@ export class SpineFormatV4_0_00 extends SpineFormatV3_8_99 {
             } else if (isScale || isShear) {
                 frame.x = frameData.x;
                 frame.y = frameData.y;
-            } else if (isColor) {
-                frame.color = frameData.color;
             } else if (isAttachment) {
                 frame.name = frameData.name;
             }
@@ -70,23 +67,27 @@ export class SpineFormatV4_0_00 extends SpineFormatV3_8_99 {
         return result;
     }
 
-    public override convertTimelineGroup(group:SpineTimelineGroup):any {
-        this.optimizer.optimizeTimeline(group);
-
-        const result:any = {};
-
-        for (const timeline of group.timelines) {
-            result[this.convertTimelineType(timeline.type)] = this.convertTimeline(timeline);
-        }
-
-        return result;
+    protected override colorTimelineName(twoColor:boolean):string {
+        return twoColor ? 'rgba2' : 'rgba';
     }
 
-    public convertTimelineType(type:string):string {
-        if (type === SpineTimelineType.COLOR) {
-            return 'rgba';
-        }
+    protected override colorCurve(frame:SpineTimelineFrame, next:SpineTimelineFrame, twoColor:boolean):any {
+        const ease = frame.curve;
+        if (ease == null || ease === 'stepped') return this.convertTimelineFrameCurve(frame);
 
-        return type;
+        // Spine 4 expects absolute time/value controls per channel, not one normalized ease.
+        const from = frame.tint.light + (twoColor ? frame.tint.dark : '');
+        const to = next.tint.light + (twoColor ? next.tint.dark : '');
+        const duration = next.time - frame.time;
+        const x1 = NumberUtil.normalizeJsonNumber(frame.time + duration * ease.cx1);
+        const x2 = NumberUtil.normalizeJsonNumber(frame.time + duration * ease.cx2);
+        const curve:number[] = [];
+        for (let i = 0; i < from.length; i += 2) {
+            const start = parseInt(from.substr(i, 2), 16) / 255;
+            const delta = parseInt(to.substr(i, 2), 16) / 255 - start;
+            curve.push(x1, NumberUtil.normalizeJsonNumber(start + delta * ease.cy1),
+                       x2, NumberUtil.normalizeJsonNumber(start + delta * ease.cy2));
+        }
+        return { curve };
     }
 }

@@ -12,6 +12,11 @@ export interface IColorData {
     blueAmount: number;
 }
 
+export interface SlotTint {
+    readonly light:string;
+    readonly dark:string;
+}
+
 export class ConverterColor {
     private _parent:ConverterColor;
     private _data:IColorData;
@@ -45,7 +50,7 @@ export class ConverterColor {
         return color;
     }
 
-    public merge():string {
+    public merge():SlotTint {
         let current:ConverterColor = this;
 
         let visible = 1;
@@ -53,8 +58,11 @@ export class ConverterColor {
         let red = 1;
         let green = 1;
         let blue = 1;
-
-        //-----------------------------------
+        // Spine interpolates dark -> light per texture channel. Apply the same
+        // nested Animate transforms to black and white to recover both endpoints.
+        let darkRed = 0;
+        let darkGreen = 0;
+        let darkBlue = 0;
 
         while (current != null && current._data != null) {
             const data = current._data;
@@ -67,17 +75,16 @@ export class ConverterColor {
             red = NumberUtil.clamp(red * (data.redPercent / 100) + data.redAmount / 255);
             green = NumberUtil.clamp(green * (data.greenPercent / 100) + data.greenAmount / 255);
             blue = NumberUtil.clamp(blue * (data.bluePercent / 100) + data.blueAmount / 255);
+            darkRed = NumberUtil.clamp(darkRed * (data.redPercent / 100) + data.redAmount / 255);
+            darkGreen = NumberUtil.clamp(darkGreen * (data.greenPercent / 100) + data.greenAmount / 255);
+            darkBlue = NumberUtil.clamp(darkBlue * (data.bluePercent / 100) + data.blueAmount / 255);
 
             current = current._parent;
         }
 
-        //-----------------------------------
-
-        return (
-            NumberUtil.color(red) +
-            NumberUtil.color(green) +
-            NumberUtil.color(blue) +
-            NumberUtil.color(alpha)
-        );
+        return {
+            light: NumberUtil.color(red) + NumberUtil.color(green) + NumberUtil.color(blue) + NumberUtil.color(alpha),
+            dark: NumberUtil.color(darkRed) + NumberUtil.color(darkGreen) + NumberUtil.color(darkBlue)
+        };
     }
 }

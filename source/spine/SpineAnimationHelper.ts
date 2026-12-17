@@ -1,4 +1,5 @@
 import { ConverterContext } from '../core/ConverterContext';
+import { SlotTint } from '../core/ConverterColor';
 import { Logger } from '../logger/Logger';
 import { SpineAttachment } from './attachment/SpineAttachment';
 import { SpineAnimation } from './SpineAnimation';
@@ -160,7 +161,7 @@ export class SpineAnimationHelper {
         }
 
         if (SpineAnimationHelper.isDebugName(slot.name) || SpineAnimationHelper.isDebugName(attachmentFrame.name || '')) {
-            const color = context && context.color ? context.color.merge() : '<no-color>';
+            const color = context && context.color ? context.color.merge().light : '<no-color>';
             Logger.debug(`[VIS_DBG] Slot '${slot.name}' T=${time.toFixed(3)} frame.start=${frameStart} attachment='${attachmentFrame.name ? attachmentFrame.name : 'HIDDEN'}' color=${color} blend=${context.blendMode}`);
         }
 
@@ -169,17 +170,18 @@ export class SpineAnimationHelper {
         }
     }
 
-    public static applySlotAnimation(animation:SpineAnimation, slot:SpineSlot, context:ConverterContext, color:string, time:number):void {
+    public static applySlotAnimation(animation:SpineAnimation, slot:SpineSlot, context:ConverterContext, tint:SlotTint, time:number):void {
         const timeline = animation.createSlotTimeline(slot);
         const curve = SpineAnimationHelper.obtainFrameCurve(context);
 
         const colorTimeline = timeline.createTimeline(SpineTimelineType.COLOR);
-        const colorFrame = colorTimeline.createFrame(time, curve);
-        colorFrame.color = color;
+        colorTimeline.createFrame(time, curve).tint = tint;
+        // Spine allocates the second color in setup, even for a tint that starts mid-clip.
+        if (slot.dark == null && tint.dark !== '000000') slot.dark = '000000';
 
         if (SpineAnimationHelper.isDebugName(slot.name)) {
             const curveStr = (typeof curve === 'string') ? curve : (curve ? 'bezier' : 'linear');
-            Logger.debug(`[COLOR_DBG] Slot '${slot.name}' T=${time.toFixed(3)} [${curveStr}] color=${color}`);
+            Logger.debug(`[COLOR_DBG] Slot '${slot.name}' T=${time.toFixed(3)} [${curveStr}] light=${tint.light} dark=${tint.dark}`);
         }
     }
 

@@ -2026,7 +2026,11 @@ var ConverterColor = /** @class */ (function () {
         var red = 1;
         var green = 1;
         var blue = 1;
-        //-----------------------------------
+        // Spine interpolates dark -> light per texture channel. Apply the same
+        // nested Animate transforms to black and white to recover both endpoints.
+        var darkRed = 0;
+        var darkGreen = 0;
+        var darkBlue = 0;
         while (current != null && current._data != null) {
             var data = current._data;
             if (data.visible === false) {
@@ -2036,13 +2040,15 @@ var ConverterColor = /** @class */ (function () {
             red = NumberUtil_1.NumberUtil.clamp(red * (data.redPercent / 100) + data.redAmount / 255);
             green = NumberUtil_1.NumberUtil.clamp(green * (data.greenPercent / 100) + data.greenAmount / 255);
             blue = NumberUtil_1.NumberUtil.clamp(blue * (data.bluePercent / 100) + data.blueAmount / 255);
+            darkRed = NumberUtil_1.NumberUtil.clamp(darkRed * (data.redPercent / 100) + data.redAmount / 255);
+            darkGreen = NumberUtil_1.NumberUtil.clamp(darkGreen * (data.greenPercent / 100) + data.greenAmount / 255);
+            darkBlue = NumberUtil_1.NumberUtil.clamp(darkBlue * (data.bluePercent / 100) + data.blueAmount / 255);
             current = current._parent;
         }
-        //-----------------------------------
-        return (NumberUtil_1.NumberUtil.color(red) +
-            NumberUtil_1.NumberUtil.color(green) +
-            NumberUtil_1.NumberUtil.color(blue) +
-            NumberUtil_1.NumberUtil.color(alpha));
+        return {
+            light: NumberUtil_1.NumberUtil.color(red) + NumberUtil_1.NumberUtil.color(green) + NumberUtil_1.NumberUtil.color(blue) + NumberUtil_1.NumberUtil.color(alpha),
+            dark: NumberUtil_1.NumberUtil.color(darkRed) + NumberUtil_1.NumberUtil.color(darkGreen) + NumberUtil_1.NumberUtil.color(darkBlue)
+        };
     };
     return ConverterColor;
 }());
@@ -2147,7 +2153,7 @@ var ConverterContext = /** @class */ (function () {
         context.color = this.color.blend(element, colorOverride);
         var elName = element.name || ((_b = element.libraryItem) === null || _b === void 0 ? void 0 : _b.name) || '';
         if (elName.indexOf('yellow') !== -1 || elName.indexOf('glow') !== -1) {
-            Logger_1.Logger.debug("[DEBUG_CTX] Created Bone Context for '".concat(elName, "': Color=").concat(context.color.merge(), " Time=").concat(context.time.toFixed(3), " ParentTime=").concat(this.time.toFixed(3)));
+            Logger_1.Logger.debug("[DEBUG_CTX] Created Bone Context for '".concat(elName, "': Color=").concat(context.color.merge().light, " Time=").concat(context.time.toFixed(3), " ParentTime=").concat(this.time.toFixed(3)));
         }
         context.layer = this.layer;
         context.element = element;
@@ -2219,9 +2225,12 @@ var ConverterContext = /** @class */ (function () {
         if (this.blendMode !== "normal" /* SpineBlendMode.NORMAL */ && context.blendMode === "normal" /* SpineBlendMode.NORMAL */) {
             context.blendMode = this.blendMode;
         }
+        var tint = context.color.merge();
         if (context.slot.initialized === false) {
             context.slot.initialized = true;
-            context.slot.color = context.color.merge();
+            context.slot.color = tint.light;
+            if (tint.dark !== '000000')
+                context.slot.dark = tint.dark;
             context.slot.blend = context.blendMode;
             if (context.layer != null) {
                 var layerSlots = context.global.layersCache.get(context.layer);
@@ -2234,7 +2243,7 @@ var ConverterContext = /** @class */ (function () {
             }
         }
         if (context.global.stageType === "animation" /* ConverterStageType.ANIMATION */) {
-            SpineAnimationHelper_1.SpineAnimationHelper.applySlotAnimation(context.global.animation, context.slot, context, context.color.merge(), context.time);
+            SpineAnimationHelper_1.SpineAnimationHelper.applySlotAnimation(context.global.animation, context.slot, context, tint, context.time);
         }
         return context;
     };
@@ -2684,7 +2693,7 @@ var SpineAnimation = /** @class */ (function () {
     SpineAnimation.prototype.copyFrame = function (target, source) {
         target.angle = source.angle;
         target.name = source.name;
-        target.color = source.color;
+        target.tint = source.tint;
         target.x = source.x;
         target.y = source.y;
     };
@@ -2857,22 +2866,24 @@ var SpineAnimationHelper = /** @class */ (function () {
             Logger_1.Logger.trace("[VISIBILITY_TL] slot='".concat(slot.name, "' keyTime=").concat(time.toFixed(3), " frame.start=").concat(frameStart, " keys=").concat(attachmentTimeline.frames.length, " ctx.time=").concat(context.time.toFixed(3), " ctx.offset=").concat(context.timeOffset.toFixed(3), " parentBone='").concat(parentBoneName, "' path='").concat(context.symbolPath, "'"));
         }
         if (SpineAnimationHelper.isDebugName(slot.name) || SpineAnimationHelper.isDebugName(attachmentFrame.name || '')) {
-            var color = context && context.color ? context.color.merge() : '<no-color>';
+            var color = context && context.color ? context.color.merge().light : '<no-color>';
             Logger_1.Logger.debug("[VIS_DBG] Slot '".concat(slot.name, "' T=").concat(time.toFixed(3), " frame.start=").concat(frameStart, " attachment='").concat(attachmentFrame.name ? attachmentFrame.name : 'HIDDEN', "' color=").concat(color, " blend=").concat(context.blendMode));
         }
         if (context.frame != null && context.frame.startFrame === 0) {
             slot.attachment = attachment;
         }
     };
-    SpineAnimationHelper.applySlotAnimation = function (animation, slot, context, color, time) {
+    SpineAnimationHelper.applySlotAnimation = function (animation, slot, context, tint, time) {
         var timeline = animation.createSlotTimeline(slot);
         var curve = SpineAnimationHelper.obtainFrameCurve(context);
         var colorTimeline = timeline.createTimeline("color" /* SpineTimelineType.COLOR */);
-        var colorFrame = colorTimeline.createFrame(time, curve);
-        colorFrame.color = color;
+        colorTimeline.createFrame(time, curve).tint = tint;
+        // Spine allocates the second color in setup, even for a tint that starts mid-clip.
+        if (slot.dark == null && tint.dark !== '000000')
+            slot.dark = '000000';
         if (SpineAnimationHelper.isDebugName(slot.name)) {
             var curveStr = (typeof curve === 'string') ? curve : (curve ? 'bezier' : 'linear');
-            Logger_1.Logger.debug("[COLOR_DBG] Slot '".concat(slot.name, "' T=").concat(time.toFixed(3), " [").concat(curveStr, "] color=").concat(color));
+            Logger_1.Logger.debug("[COLOR_DBG] Slot '".concat(slot.name, "' T=").concat(time.toFixed(3), " [").concat(curveStr, "] light=").concat(tint.light, " dark=").concat(tint.dark));
         }
     };
     SpineAnimationHelper.obtainFrameCurve = function (context) {
@@ -3441,7 +3452,8 @@ var SpineFormatOptimizer = /** @class */ (function () {
         return (frame.name == null);
     };
     SpineFormatOptimizer.prototype.isEmptyColorFrame = function (group, frame) {
-        return (group.slot.color === frame.color);
+        var _a;
+        return group.slot.color === frame.tint.light && ((_a = group.slot.dark) !== null && _a !== void 0 ? _a : '000000') === frame.tint.dark;
     };
     //-----------------------------------
     SpineFormatOptimizer.prototype.isEmptyTimeline = function (group, timeline) {
@@ -3797,7 +3809,7 @@ var SpineFormatV3_8_99 = /** @class */ (function () {
     SpineFormatV3_8_99.prototype.convertTimelineFrame = function (frame, flipY) {
         if (flipY === void 0) { flipY = false; }
         var curve = this.convertTimelineFrameCurve(frame);
-        return JsonFormatUtil_1.JsonFormatUtil.cleanObject(__assign(__assign({}, curve), { time: frame.time, angle: frame.angle, name: frame.name, color: frame.color, x: frame.x, y: frame.y != null && flipY ? frame.y * SpineFormatV3_8_99.Y_FLIP : frame.y }));
+        return JsonFormatUtil_1.JsonFormatUtil.cleanObject(__assign(__assign({}, curve), { time: frame.time, angle: frame.angle, name: frame.name, x: frame.x, y: frame.y != null && flipY ? frame.y * SpineFormatV3_8_99.Y_FLIP : frame.y }));
     };
     SpineFormatV3_8_99.prototype.convertTimeline = function (timeline) {
         var length = timeline.frames.length;
@@ -3813,12 +3825,33 @@ var SpineFormatV3_8_99 = /** @class */ (function () {
         }
         return result;
     };
+    SpineFormatV3_8_99.prototype.colorTimelineName = function (twoColor) {
+        return twoColor ? 'twoColor' : 'color';
+    };
+    SpineFormatV3_8_99.prototype.colorCurve = function (frame, next, twoColor) {
+        return this.convertTimelineFrameCurve(frame);
+    };
+    SpineFormatV3_8_99.prototype.convertColors = function (frames, twoColor) {
+        var result = [];
+        for (var i = 0; i < frames.length; i++) {
+            var frame = frames[i];
+            var next = frames[i + 1];
+            result.push(JsonFormatUtil_1.JsonFormatUtil.cleanObject(__assign(__assign({ time: frame.time }, (twoColor ? frame.tint : { color: frame.tint.light })), (next ? this.colorCurve(frame, next, twoColor) : {}))));
+        }
+        return result;
+    };
     SpineFormatV3_8_99.prototype.convertTimelineGroup = function (group) {
         this.optimizer.optimizeTimeline(group);
         var result = {};
         for (var _i = 0, _a = group.timelines; _i < _a.length; _i++) {
             var timeline = _a[_i];
-            result[timeline.type] = this.convertTimeline(timeline);
+            if (timeline.type === "color" /* SpineTimelineType.COLOR */) {
+                var twoColor = group.slot.dark != null;
+                result[this.colorTimelineName(twoColor)] = this.convertColors(timeline.frames, twoColor);
+            }
+            else {
+                result[timeline.type] = this.convertTimeline(timeline);
+            }
         }
         return result;
     };
@@ -3914,7 +3947,8 @@ var SpineFormatV3_8_99 = /** @class */ (function () {
             bone: (slot.bone != null) ? slot.bone.name : null,
             attachment: (slot.attachment != null) ? slot.attachment.name : null,
             blend: slot.blend,
-            color: slot.color
+            color: slot.color,
+            dark: slot.dark
         });
     };
     SpineFormatV3_8_99.prototype.convertSlots = function (skeleton) {
@@ -4016,6 +4050,7 @@ var __assign = (this && this.__assign) || function () {
 
 exports.SpineFormatV4_0_00 = void 0;
 var JsonFormatUtil_1 = __webpack_require__(/*! ../../utils/JsonFormatUtil */ "./source/utils/JsonFormatUtil.ts");
+var NumberUtil_1 = __webpack_require__(/*! ../../utils/NumberUtil */ "./source/utils/NumberUtil.ts");
 var SpineFormatV3_8_99_1 = __webpack_require__(/*! ./SpineFormatV3_8_99 */ "./source/spine/formats/SpineFormatV3_8_99.ts");
 var SpineFormatV4_0_00 = /** @class */ (function (_super) {
     __extends(SpineFormatV4_0_00, _super);
@@ -4048,7 +4083,6 @@ var SpineFormatV4_0_00 = /** @class */ (function (_super) {
             var isTranslate = timeline.type === "translate" /* SpineTimelineType.TRANSLATE */;
             var isScale = timeline.type === "scale" /* SpineTimelineType.SCALE */;
             var isShear = timeline.type === "shear" /* SpineTimelineType.SHEAR */;
-            var isColor = timeline.type === "color" /* SpineTimelineType.COLOR */;
             var isAttachment = timeline.type === "attachment" /* SpineTimelineType.ATTACHMENT */;
             var frame = __assign({ time: frameData.time }, curve);
             if (isRotate) {
@@ -4063,9 +4097,6 @@ var SpineFormatV4_0_00 = /** @class */ (function (_super) {
                 frame.x = frameData.x;
                 frame.y = frameData.y;
             }
-            else if (isColor) {
-                frame.color = frameData.color;
-            }
             else if (isAttachment) {
                 frame.name = frameData.name;
             }
@@ -4076,20 +4107,26 @@ var SpineFormatV4_0_00 = /** @class */ (function (_super) {
         }
         return result;
     };
-    SpineFormatV4_0_00.prototype.convertTimelineGroup = function (group) {
-        this.optimizer.optimizeTimeline(group);
-        var result = {};
-        for (var _i = 0, _a = group.timelines; _i < _a.length; _i++) {
-            var timeline = _a[_i];
-            result[this.convertTimelineType(timeline.type)] = this.convertTimeline(timeline);
-        }
-        return result;
+    SpineFormatV4_0_00.prototype.colorTimelineName = function (twoColor) {
+        return twoColor ? 'rgba2' : 'rgba';
     };
-    SpineFormatV4_0_00.prototype.convertTimelineType = function (type) {
-        if (type === "color" /* SpineTimelineType.COLOR */) {
-            return 'rgba';
+    SpineFormatV4_0_00.prototype.colorCurve = function (frame, next, twoColor) {
+        var ease = frame.curve;
+        if (ease == null || ease === 'stepped')
+            return this.convertTimelineFrameCurve(frame);
+        // Spine 4 expects absolute time/value controls per channel, not one normalized ease.
+        var from = frame.tint.light + (twoColor ? frame.tint.dark : '');
+        var to = next.tint.light + (twoColor ? next.tint.dark : '');
+        var duration = next.time - frame.time;
+        var x1 = NumberUtil_1.NumberUtil.normalizeJsonNumber(frame.time + duration * ease.cx1);
+        var x2 = NumberUtil_1.NumberUtil.normalizeJsonNumber(frame.time + duration * ease.cx2);
+        var curve = [];
+        for (var i = 0; i < from.length; i += 2) {
+            var start = parseInt(from.substr(i, 2), 16) / 255;
+            var delta = parseInt(to.substr(i, 2), 16) / 255 - start;
+            curve.push(x1, NumberUtil_1.NumberUtil.normalizeJsonNumber(start + delta * ease.cy1), x2, NumberUtil_1.NumberUtil.normalizeJsonNumber(start + delta * ease.cy2));
         }
-        return type;
+        return { curve: curve };
     };
     return SpineFormatV4_0_00;
 }(SpineFormatV3_8_99_1.SpineFormatV3_8_99));

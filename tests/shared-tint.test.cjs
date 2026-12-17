@@ -1,7 +1,11 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Converter } = require('../.scratch/tests/core/Converter.js');
+const { ConverterColor } = require('../.scratch/tests/core/ConverterColor.js');
+const { SpineAnimation } = require('../.scratch/tests/spine/SpineAnimation.js');
+const { SpineAnimationHelper } = require('../.scratch/tests/spine/SpineAnimationHelper.js');
 const { SpineImage } = require('../.scratch/tests/spine/SpineImage.js');
+const { SpineFormatV3_8_99 } = require('../.scratch/tests/spine/formats/SpineFormatV3_8_99.js');
 const { SpineFormatV4_2_00 } = require('../.scratch/tests/spine/formats/SpineFormatV4_2_00.js');
 const { ImageUtil } = require('../.scratch/tests/utils/ImageUtil.js');
 
@@ -28,15 +32,22 @@ test('one Library drawing keeps distinct instance colors and the sampled tint du
     } };
     const still = { name: 'still', layerType: 'normal', visible: true };
     const pulse = { name: 'pulse', layerType: 'normal', visible: true };
+    const green = { name: 'green', layerType: 'normal', visible: true };
     const frame = (layer, startFrame, duration, tweenType, color) => ({
         startFrame, duration, tweenType, elements: [{ ...instance(art, color), layer }]
     });
     const pink = frame(still, 0, 3, 'none', { colorMode: 'advanced', colorGreenPercent: 50 });
     still.frames = [pink, pink, pink];
+    // Animate Tint: 60% #33ff00 on shaded art.
+    const tinted = frame(green, 0, 3, 'none', {
+        colorMode: 'tint', colorRedPercent: 40, colorGreenPercent: 40, colorBluePercent: 40,
+        colorRedAmount: 31, colorGreenAmount: 153
+    });
+    green.frames = [tinted, tinted, tinted];
     const start = frame(pulse, 0, 2, 'motion', { colorMode: 'advanced', colorBluePercent: 0 });
     pulse.frames = [start, start, frame(pulse, 2, 1, 'none', {})];
     const timeline = {
-        name: 'spark_pair', layers: [still, pulse], frameCount: 3, currentFrame: 0,
+        name: 'sparks', layers: [still, pulse, green], frameCount: 3, currentFrame: 0,
         setSelectedLayers() {}, setSelectedFrames() {},
         convertToKeyframes() {
             pulse.frames[1] = frame(pulse, 1, 1, 'none', {
@@ -56,8 +67,50 @@ test('one Library drawing keeps distinct instance colors and the sampled tint du
     assert.equal(slots.still_slot.attachment, 'spark');
     assert.equal(slots.pulse_slot.attachment, 'spark');
     assert.equal(slots.still_slot.color, 'ff7fffff');
-    assert.deepEqual(data.animations.default.slots.pulse_slot.rgba.map(k => k.color),
-        ['ffff00ff', '2075dc89', 'ffffffff']);
+    assert.equal(slots.still_slot.dark, undefined);
+    assert.equal(slots.green_slot.attachment, 'spark');
+    assert.equal(slots.green_slot.color, '85ff66ff');
+    assert.equal(slots.green_slot.dark, '1f9900');
+    assert.equal(data.animations.default.slots.green_slot.rgba2, undefined);
+    assert.equal(slots.pulse_slot.dark, '000000');
+    const keys = data.animations.default.slots.pulse_slot.rgba2;
+    assert.deepEqual(keys.map(k => [k.light, k.dark]), [
+        ['ffff00ff', '000000'], ['2075dc89', '2000dc'], ['ffffffff', '000000']
+    ]);
+    assert.deepEqual(new SpineFormatV3_8_99().convert(skeleton).animations.default.slots.pulse_slot.twoColor, keys);
+});
+
+test('a nested tint transforms the child black point before applying the parent effect', () => {
+    const outer = instance({}, { colorRedPercent: 50, colorRedAmount: 20, colorAlphaPercent: 50 });
+    const inner = instance({}, { colorRedPercent: 0, colorRedAmount: 100 });
+    const color = new ConverterColor().blend(outer).blend(inner);
+    assert.deepEqual(color.merge(), { light: '46ffff7f', dark: '460000' });
+});
+
+test('a fade to white keeps its changing black point, channel curves and final hold', () => {
+    const animation = new SpineAnimation();
+    const slot = { name: 'white', color: 'ffffffff' };
+    const apply = (time, dark) => SpineAnimationHelper.applySlotAnimation(animation, slot,
+        { frame: { tweenType: 'none' } }, { light: 'ffffffff', dark }, time);
+    apply(1, '000000');
+    apply(3, 'ffffff');
+    animation.slots[0].findTimeline('color').frames[0].curve = { cx1: 0.25, cy1: 0, cx2: 0.75, cy2: 1 };
+    animation.extendToTime(4);
+    const keys = new SpineFormatV4_2_00().convertAnimation(animation).slots.white.rgba2;
+    assert.equal(keys[0].curve.length, 28);
+    assert.deepEqual(keys[0].curve.slice(0, 4), [1.5, 1, 2.5, 1]);
+    assert.deepEqual(keys[0].curve.slice(-4), [1.5, 0, 2.5, 1]);
+    assert.equal(keys[1].curve, 'stepped');
+    assert.deepEqual(keys[2], { time: 4, light: 'ffffffff', dark: 'ffffff' });
+});
+
+test('opacity alone uses ordinary slot color keys', () => {
+    const animation = new SpineAnimation();
+    const slot = { name: 'fade', color: 'ffffffff' };
+    SpineAnimationHelper.applySlotAnimation(animation, slot, { frame: null },
+        { light: 'ffffff80', dark: '000000' }, 0);
+    assert.deepEqual(new SpineFormatV4_2_00().convertAnimation(animation).slots.fade,
+        { rgba: [{ time: 0, color: 'ffffff80' }] });
 });
 
 test('a nested tween keeps the second tint when the two instances have the same Library name', () => {

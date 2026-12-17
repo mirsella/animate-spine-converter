@@ -52,7 +52,7 @@ export class SpineFormatOptimizer {
     }
 
     protected isEmptyColorFrame(group:SpineTimelineGroupSlot, frame:SpineTimelineFrame):boolean {
-        return (group.slot.color === frame.color);
+        return group.slot.color === frame.tint.light && (group.slot.dark ?? '000000') === frame.tint.dark;
     }
 
     //-----------------------------------

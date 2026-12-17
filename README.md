@@ -48,15 +48,16 @@ the size multiplier.
 
 ### Sharing a drawing across colors
 
-For a flat effect, use one white Library symbol with transparent edges. Apply
-Color Effect to each instance. With the default shared images folder, the
+Apply **Color Effect → Tint** to instances of the same Library symbol. The
+artwork can include outlines and shading. With the default shared images folder, the
 converter exports the drawing once and writes each instance's color and opacity
 to its Spine slot. Motion tweens can change that color over time.
 
-Spine's standard tint multiplies the drawing's colors. An Animate tint that adds
-color to dark pixels can look different on shaded artwork. Keep distinct
-painted highlights and gradients when they're part of the design. The converter
-doesn't try to infer tints by comparing separate images.
+When the effect colors black pixels, the converter uses Spine's **Tint Black**
+feature (`rgba2` in Spine 4, `twoColor` in 3.8). Enable two-color tinting in
+your renderer if needed. Pure multipliers and opacity alone use ordinary slot
+color. Re-export from Animate to update older JSON files. Advanced effects that
+clip intermediate colors or add opacity to transparent pixels can still differ.
 
 ### Held artwork
 
