@@ -36,15 +36,14 @@ Several examples of converted animations are available [here](https://dmn-chumak
 
 The default export uses the Library symbol at 100%, even if you resized its
 instance on the Stage. Transforms inside the symbol still animate as authored.
-For denser artwork, set **PNG resolution (density)** to `2` and leave both
-size options off. This does not double the skeleton.
+For denser artwork, set **PNG resolution (density)** to `2` and
+**Skeleton size multiplier** to `1`. This does not double the skeleton.
 
-To change the size deliberately, enable **Resize skeleton using the size
-multiplier** and enter a factor (`2` doubles the size). **Use Stage position,
-scale and rotation** also applies the selected instance's transform. If you turn
-on both options, their scales multiply. Earlier versions copied Stage scale
-even with the Stage transform disabled. To keep just that uniform scale, use
-the size multiplier.
+To change the size deliberately, set **Skeleton size multiplier** to a factor
+(`2` doubles the size). **Use Stage position, scale and rotation** also applies
+the selected instance's transform, and its scale multiplies with the
+multiplier. Earlier versions copied Stage scale even with the Stage transform
+disabled. To keep just that uniform scale, use the size multiplier.
 
 ### Sharing a drawing across colors
 
@@ -65,6 +64,17 @@ When a slot shows the same drawing for several frames, the exporter keeps the
 first key, every change of drawing or visibility, and the final key for timing.
 This happens automatically in all supported Spine versions. Repeated events
 and keys that control motion or color are separate from these holds.
+
+### Export settings
+
+The export dialog opens with the settings of your last accepted export, such as
+**Skeleton size multiplier**.
+It saves them to `animate-spine-converter-settings.txt` in Animate's user
+configuration folder (`fl.configURI`); delete that file to go back to the
+defaults. Each Animate version and language has its own configuration folder,
+so after an Animate update the dialog starts from the defaults again.
+**Debug/profiling logs (slow)** is never saved, so turn it on again for each run
+that needs it.
 
 ### Mirrored poses
 

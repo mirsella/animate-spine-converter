@@ -5,6 +5,7 @@ import { SpineFormatV4_3_00 } from './spine/formats/SpineFormatV4_3_00';
 import { SpineSkeletonHelper } from './spine/SpineSkeletonHelper';
 import { PathUtil } from './utils/PathUtil';
 import { JsonEncoder } from './utils/JsonEncoder';
+import { SettingsFile, SettingsValues } from './utils/SettingsFile';
 
 //-----------------------------------
 
@@ -55,6 +56,8 @@ interface NumberSettingDefinition {
 interface BooleanSettingDefinition {
     key:string;
     label:string;
+    /** Never saved, so each export opts in again. */
+    perRun?:boolean;
     getValue:() => boolean;
     setValue:(value:boolean) => void;
 }
@@ -113,6 +116,8 @@ const BOOLEAN_SETTING_GROUPS:BooleanSettingGroup[] = [
             {
                 key: 'verboseDebugLogs',
                 label: 'Debug/profiling logs (slow)',
+                // Slow, so each run opts in again rather than inheriting it.
+                perRun: true,
                 getValue: () => verboseDebugLogs,
                 setValue: (value:boolean) => { verboseDebugLogs = value; }
             }
@@ -125,9 +130,9 @@ const buildExportSettingsPanelXml = ():string => {
         '<?xml version="1.0" encoding="utf-8"?>',
         '<dialog title="Spine Export Settings" buttons="accept,cancel">',
         '  <vbox>',
-        '    <label value="Default: export at the original Library symbol size." />',
+        '    <label value="Skeleton size multiplier 1 keeps the Library symbol size." />',
         '    <label value="For sharper artwork, change PNG resolution only." />',
-        '    <checkbox id="resizeSkeleton" label="Resize skeleton using the size multiplier" checked="false" />',
+        '    <label value="These settings are remembered for your next export." />',
         '    <separator />'
     ];
 
@@ -173,18 +178,59 @@ const parsePanelBoolean = (value:any, fallback:boolean):boolean => {
     return fallback;
 };
 
-const applyExportSettingsDialog = (dialog:any):void => {
+const forEachSetting = (
+    onNumber:(setting:NumberSettingDefinition) => void,
+    onBoolean:(setting:BooleanSettingDefinition) => void
+):void => {
     for (let i = 0; i < NUMBER_SETTINGS.length; i++) {
-        const setting = NUMBER_SETTINGS[i];
-        setting.setValue(parsePanelNumber(dialog[setting.key], setting.getValue(), setting.key));
+        onNumber(NUMBER_SETTINGS[i]);
     }
 
     for (let groupIndex = 0; groupIndex < BOOLEAN_SETTING_GROUPS.length; groupIndex++) {
         const group = BOOLEAN_SETTING_GROUPS[groupIndex];
         for (let i = 0; i < group.settings.length; i++) {
-            const setting = group.settings[i];
-            setting.setValue(parsePanelBoolean(dialog[setting.key], setting.getValue()));
+            onBoolean(group.settings[i]);
         }
+    }
+};
+
+/** Sets each accepted setting from its text in `values`, keeping the current value when that text is invalid. */
+const applySettings = (values:any, accepts:(setting:{ key:string; perRun?:boolean }) => boolean):void => {
+    forEachSetting(
+        (setting) => {
+            if (accepts(setting)) {
+                setting.setValue(parsePanelNumber(values[setting.key], setting.getValue(), setting.key));
+            }
+        },
+        (setting) => {
+            if (accepts(setting)) {
+                setting.setValue(parsePanelBoolean(values[setting.key], setting.getValue()));
+            }
+        }
+    );
+};
+
+const restoreRememberedSettings = (uri:string):void => {
+    let saved:SettingsValues;
+    try {
+        saved = SettingsFile.load(uri);
+    } catch (e) {
+        Logger.warning(`[Config] Failed to read saved export settings from ${uri}: ${e}`);
+        return;
+    }
+
+    applySettings(saved, (setting) => !setting.perRun && Object.prototype.hasOwnProperty.call(saved, setting.key));
+};
+
+const rememberSettings = (uri:string):void => {
+    const values:SettingsValues = {};
+    forEachSetting(
+        (setting) => { values[setting.key] = String(setting.getValue()); },
+        (setting) => { if (!setting.perRun) values[setting.key] = setting.getValue() ? 'true' : 'false'; }
+    );
+
+    if (!SettingsFile.save(uri, values)) {
+        Logger.warning(`[Config] Failed to save export settings to ${uri}`);
     }
 };
 
@@ -195,16 +241,17 @@ const promptExportSettings = ():boolean => {
         return false;
     }
 
+    const settingsUri = SettingsFile.uri();
+    restoreRememberedSettings(settingsUri);
+
     const dialog = flashHost.xmlPanelFromString(buildExportSettingsPanelXml());
 
     if (!dialog || dialog.dismiss !== 'accept') {
         return false;
     }
 
-    applyExportSettingsDialog(dialog);
-    if (!parsePanelBoolean(dialog.resizeSkeleton, false)) {
-        config.rootScaleMultiplier = 1;
-    }
+    applySettings(dialog, () => true);
+    rememberSettings(settingsUri);
     return true;
 };
 
@@ -328,7 +375,7 @@ const run = () => {
     const baseName = PathUtil.fileBaseName(originalPath);
     configureLogging(workingDir, baseName, originalPath);
     if (config.rootScaleMultiplier !== 1 || config.transformRootBone) {
-        Logger.warning(`[Size] Exporting with Stage transform=${config.transformRootBone}, size multiplier=${config.rootScaleMultiplier}. Leave both size options off for Library symbol size.`);
+        Logger.warning(`[Size] Exporting with Stage transform=${config.transformRootBone}, size multiplier=${config.rootScaleMultiplier}. Use multiplier 1 with Stage transform off for Library symbol size.`);
     }
 
     // --- CAPTURE STATE FROM ORIGINAL DOC ---

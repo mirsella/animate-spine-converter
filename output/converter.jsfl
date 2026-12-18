@@ -6039,6 +6039,63 @@ exports.PathUtil = PathUtil;
 
 /***/ }),
 
+/***/ "./source/utils/SettingsFile.ts":
+/*!**************************************!*\
+  !*** ./source/utils/SettingsFile.ts ***!
+  \**************************************/
+/***/ (function(__unused_webpack_module, exports) {
+
+
+
+exports.SettingsFile = void 0;
+/**
+ * Export settings remembered between runs as `key=value` lines. The file lives in the user's
+ * Animate configuration folder, so each artist keeps their own settings across documents.
+ */
+var SettingsFile = /** @class */ (function () {
+    function SettingsFile() {
+    }
+    SettingsFile.uri = function () {
+        return fl.configURI + SettingsFile.FILE_NAME;
+    };
+    SettingsFile.parse = function (text) {
+        var values = {};
+        var lines = text.split(/\r?\n/);
+        for (var i = 0; i < lines.length; i++) {
+            // No String.prototype.trim: Animate's script engine predates it.
+            var separator = lines[i].indexOf('=');
+            if (separator <= 0)
+                continue;
+            values[lines[i].substring(0, separator)] = lines[i].substring(separator + 1);
+        }
+        return values;
+    };
+    SettingsFile.serialize = function (values) {
+        var lines = [];
+        for (var key in values) {
+            if (Object.prototype.hasOwnProperty.call(values, key)) {
+                lines.push(key + '=' + values[key]);
+            }
+        }
+        return lines.join('\n') + '\n';
+    };
+    /** The saved settings, or none when nothing was saved yet. */
+    SettingsFile.load = function (uri) {
+        if (!FLfile.exists(uri))
+            return {};
+        return SettingsFile.parse(FLfile.read(uri));
+    };
+    SettingsFile.save = function (uri, values) {
+        return FLfile.write(uri, SettingsFile.serialize(values));
+    };
+    SettingsFile.FILE_NAME = 'animate-spine-converter-settings.txt';
+    return SettingsFile;
+}());
+exports.SettingsFile = SettingsFile;
+
+
+/***/ }),
+
 /***/ "./source/utils/ShapeUtil.ts":
 /*!***********************************!*\
   !*** ./source/utils/ShapeUtil.ts ***!
@@ -6570,6 +6627,7 @@ var SpineFormatV4_3_00_1 = __webpack_require__(/*! ./spine/formats/SpineFormatV4
 var SpineSkeletonHelper_1 = __webpack_require__(/*! ./spine/SpineSkeletonHelper */ "./source/spine/SpineSkeletonHelper.ts");
 var PathUtil_1 = __webpack_require__(/*! ./utils/PathUtil */ "./source/utils/PathUtil.ts");
 var JsonEncoder_1 = __webpack_require__(/*! ./utils/JsonEncoder */ "./source/utils/JsonEncoder.ts");
+var SettingsFile_1 = __webpack_require__(/*! ./utils/SettingsFile */ "./source/utils/SettingsFile.ts");
 //-----------------------------------
 fl.showIdleMessage(false);
 // Verbose logs are opt-in because JSFL file I/O is expensive on large exports.
@@ -6641,6 +6699,8 @@ var BOOLEAN_SETTING_GROUPS = [
             {
                 key: 'verboseDebugLogs',
                 label: 'Debug/profiling logs (slow)',
+                // Slow, so each run opts in again rather than inheriting it.
+                perRun: true,
                 getValue: function () { return verboseDebugLogs; },
                 setValue: function (value) { verboseDebugLogs = value; }
             }
@@ -6652,9 +6712,9 @@ var buildExportSettingsPanelXml = function () {
         '<?xml version="1.0" encoding="utf-8"?>',
         '<dialog title="Spine Export Settings" buttons="accept,cancel">',
         '  <vbox>',
-        '    <label value="Default: export at the original Library symbol size." />',
+        '    <label value="Skeleton size multiplier 1 keeps the Library symbol size." />',
         '    <label value="For sharper artwork, change PNG resolution only." />',
-        '    <checkbox id="resizeSkeleton" label="Resize skeleton using the size multiplier" checked="false" />',
+        '    <label value="These settings are remembered for your next export." />',
         '    <separator />'
     ];
     for (var i = 0; i < NUMBER_SETTINGS.length; i++) {
@@ -6697,17 +6757,46 @@ var parsePanelBoolean = function (value, fallback) {
     }
     return fallback;
 };
-var applyExportSettingsDialog = function (dialog) {
+var forEachSetting = function (onNumber, onBoolean) {
     for (var i = 0; i < NUMBER_SETTINGS.length; i++) {
-        var setting = NUMBER_SETTINGS[i];
-        setting.setValue(parsePanelNumber(dialog[setting.key], setting.getValue(), setting.key));
+        onNumber(NUMBER_SETTINGS[i]);
     }
     for (var groupIndex = 0; groupIndex < BOOLEAN_SETTING_GROUPS.length; groupIndex++) {
         var group = BOOLEAN_SETTING_GROUPS[groupIndex];
         for (var i = 0; i < group.settings.length; i++) {
-            var setting = group.settings[i];
-            setting.setValue(parsePanelBoolean(dialog[setting.key], setting.getValue()));
+            onBoolean(group.settings[i]);
         }
+    }
+};
+/** Sets each accepted setting from its text in `values`, keeping the current value when that text is invalid. */
+var applySettings = function (values, accepts) {
+    forEachSetting(function (setting) {
+        if (accepts(setting)) {
+            setting.setValue(parsePanelNumber(values[setting.key], setting.getValue(), setting.key));
+        }
+    }, function (setting) {
+        if (accepts(setting)) {
+            setting.setValue(parsePanelBoolean(values[setting.key], setting.getValue()));
+        }
+    });
+};
+var restoreRememberedSettings = function (uri) {
+    var saved;
+    try {
+        saved = SettingsFile_1.SettingsFile.load(uri);
+    }
+    catch (e) {
+        Logger_1.Logger.warning("[Config] Failed to read saved export settings from ".concat(uri, ": ").concat(e));
+        return;
+    }
+    applySettings(saved, function (setting) { return !setting.perRun && Object.prototype.hasOwnProperty.call(saved, setting.key); });
+};
+var rememberSettings = function (uri) {
+    var values = {};
+    forEachSetting(function (setting) { values[setting.key] = String(setting.getValue()); }, function (setting) { if (!setting.perRun)
+        values[setting.key] = setting.getValue() ? 'true' : 'false'; });
+    if (!SettingsFile_1.SettingsFile.save(uri, values)) {
+        Logger_1.Logger.warning("[Config] Failed to save export settings to ".concat(uri));
     }
 };
 var promptExportSettings = function () {
@@ -6716,14 +6805,14 @@ var promptExportSettings = function () {
         Logger_1.Logger.error('This Animate version does not support xmlPanelFromString.');
         return false;
     }
+    var settingsUri = SettingsFile_1.SettingsFile.uri();
+    restoreRememberedSettings(settingsUri);
     var dialog = flashHost.xmlPanelFromString(buildExportSettingsPanelXml());
     if (!dialog || dialog.dismiss !== 'accept') {
         return false;
     }
-    applyExportSettingsDialog(dialog);
-    if (!parsePanelBoolean(dialog.resizeSkeleton, false)) {
-        config.rootScaleMultiplier = 1;
-    }
+    applySettings(dialog, function () { return true; });
+    rememberSettings(settingsUri);
     return true;
 };
 var configureLogging = function (workingDir, baseName, originalPath) {
@@ -6822,7 +6911,7 @@ var run = function () {
     var baseName = PathUtil_1.PathUtil.fileBaseName(originalPath);
     configureLogging(workingDir, baseName, originalPath);
     if (config.rootScaleMultiplier !== 1 || config.transformRootBone) {
-        Logger_1.Logger.warning("[Size] Exporting with Stage transform=".concat(config.transformRootBone, ", size multiplier=").concat(config.rootScaleMultiplier, ". Leave both size options off for Library symbol size."));
+        Logger_1.Logger.warning("[Size] Exporting with Stage transform=".concat(config.transformRootBone, ", size multiplier=").concat(config.rootScaleMultiplier, ". Use multiplier 1 with Stage transform off for Library symbol size."));
     }
     // --- CAPTURE STATE FROM ORIGINAL DOC ---
     var selectionData = getSelectionPaths(originalDoc);
