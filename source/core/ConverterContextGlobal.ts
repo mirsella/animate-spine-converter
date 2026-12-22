@@ -106,28 +106,25 @@ export class ConverterContextGlobal extends ConverterContext {
             context.bone = context.skeleton.createBone(context.skeleton.name, context.bone);
         }
 
-        // To center the skeleton at (0,0), shift children by the ASSET's local anchor
-        // Both axes are negated symmetrically (Y flip happens at Spine output layer)
-        context.parentOffset = {
-            x: -element.transformationPoint.x,
-            y: -element.transformationPoint.y
-        };
-
-        if (Logger.isTraceEnabled()) {
-            Logger.trace(`[Global] Root: ${context.skeleton.name} anchor=(${element.transformationPoint.x.toFixed(2)}, ${element.transformationPoint.y.toFixed(2)})`);
-        }
-
-        // Stage instances are often resized just to fit the export sheet.
+        // Stage instances are often resized or given another pivot just to lay out the export sheet.
         // Only inherit that placement when explicitly exporting the full transform.
         const stage = config.transformRootBone ? new SpineTransformMatrix(element) : null;
+        const pivot = element.transformationPoint;
         if (stage) {
+            // The root bone sits on the instance's pivot, so shift its children back.
+            context.parentOffset = { x: -pivot.x, y: -pivot.y };
             SpineAnimationHelper.applyBoneTransform(context.bone, stage);
+        } else {
+            // The root bone sits on the symbol's registration point (the + in Animate).
+            // The override places a root that is a single image there too.
+            context.matrixOverride = element.matrix;
+            context.positionOverride = { x: element.matrix.tx, y: element.matrix.ty };
         }
 
         // Merged symbols can share this bone. Never scale the previous symbol's result.
         context.bone.scaleX = (stage?.scaleX ?? 1) * rootScaleMultiplier;
         context.bone.scaleY = (stage?.scaleY ?? 1) * rootScaleMultiplier;
-        Logger.debug(`[Global] ${name}: raster=${config.rasterExportScale ?? 1}, stageTransform=${!!config.transformRootBone}, multiplier=${rootScaleMultiplier}, root=(${context.bone.scaleX ?? 1}, ${context.bone.scaleY ?? 1})`);
+        Logger.debug(`[Global] ${name}: raster=${config.rasterExportScale ?? 1}, stageTransform=${!!config.transformRootBone}, pivot=(${pivot.x.toFixed(2)}, ${pivot.y.toFixed(2)}), multiplier=${rootScaleMultiplier}, root=(${context.bone.scaleX ?? 1}, ${context.bone.scaleY ?? 1})`);
 
         return context;
     }

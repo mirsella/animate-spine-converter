@@ -45,6 +45,12 @@ the selected instance's transform, and its scale multiplies with the
 multiplier. Earlier versions copied Stage scale even with the Stage transform
 disabled. To keep just that uniform scale, use the size multiplier.
 
+With the Stage option off, the `+` inside the symbol becomes the skeleton's
+origin, wherever the instance and its pivot (the small circle) sit on the Stage.
+To centre an animation, move the artwork inside the symbol so its middle is on
+the `+`. Earlier versions used the pivot instead, so a symbol whose pivot was off
+the `+` changes position when you export it again.
+
 ### Sharing a drawing across colors
 
 Apply **Color Effect → Tint** to instances of the same Library symbol. The

@@ -36,7 +36,7 @@ export class ConverterContext {
 
     /**
      * Offset to shift children from Parent Registration Point to Parent Anchor Point.
-     * Calculated as: -Parent.transformationPoint
+     * Calculated as: -Parent.transformationPoint, or 0 for a root exported without its Stage transform.
      */
     public parentOffset:{ x:number, y:number } = { x: 0, y: 0 };
 

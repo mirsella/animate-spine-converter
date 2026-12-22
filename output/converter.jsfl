@@ -2082,7 +2082,7 @@ var ConverterContext = /** @class */ (function () {
         this.internalFrame = 0;
         /**
          * Offset to shift children from Parent Registration Point to Parent Anchor Point.
-         * Calculated as: -Parent.transformationPoint
+         * Calculated as: -Parent.transformationPoint, or 0 for a root exported without its Stage transform.
          */
         this.parentOffset = { x: 0, y: 0 };
         // empty
@@ -2332,25 +2332,25 @@ var ConverterContextGlobal = /** @class */ (function (_super) {
         if (config.mergeSkeletons && config.mergeSkeletonsRootBone !== true) {
             context.bone = context.skeleton.createBone(context.skeleton.name, context.bone);
         }
-        // To center the skeleton at (0,0), shift children by the ASSET's local anchor
-        // Both axes are negated symmetrically (Y flip happens at Spine output layer)
-        context.parentOffset = {
-            x: -element.transformationPoint.x,
-            y: -element.transformationPoint.y
-        };
-        if (Logger_1.Logger.isTraceEnabled()) {
-            Logger_1.Logger.trace("[Global] Root: ".concat(context.skeleton.name, " anchor=(").concat(element.transformationPoint.x.toFixed(2), ", ").concat(element.transformationPoint.y.toFixed(2), ")"));
-        }
-        // Stage instances are often resized just to fit the export sheet.
+        // Stage instances are often resized or given another pivot just to lay out the export sheet.
         // Only inherit that placement when explicitly exporting the full transform.
         var stage = config.transformRootBone ? new SpineTransformMatrix_1.SpineTransformMatrix(element) : null;
+        var pivot = element.transformationPoint;
         if (stage) {
+            // The root bone sits on the instance's pivot, so shift its children back.
+            context.parentOffset = { x: -pivot.x, y: -pivot.y };
             SpineAnimationHelper_1.SpineAnimationHelper.applyBoneTransform(context.bone, stage);
+        }
+        else {
+            // The root bone sits on the symbol's registration point (the + in Animate).
+            // The override places a root that is a single image there too.
+            context.matrixOverride = element.matrix;
+            context.positionOverride = { x: element.matrix.tx, y: element.matrix.ty };
         }
         // Merged symbols can share this bone. Never scale the previous symbol's result.
         context.bone.scaleX = ((_b = stage === null || stage === void 0 ? void 0 : stage.scaleX) !== null && _b !== void 0 ? _b : 1) * rootScaleMultiplier;
         context.bone.scaleY = ((_c = stage === null || stage === void 0 ? void 0 : stage.scaleY) !== null && _c !== void 0 ? _c : 1) * rootScaleMultiplier;
-        Logger_1.Logger.debug("[Global] ".concat(name, ": raster=").concat((_d = config.rasterExportScale) !== null && _d !== void 0 ? _d : 1, ", stageTransform=").concat(!!config.transformRootBone, ", multiplier=").concat(rootScaleMultiplier, ", root=(").concat((_e = context.bone.scaleX) !== null && _e !== void 0 ? _e : 1, ", ").concat((_f = context.bone.scaleY) !== null && _f !== void 0 ? _f : 1, ")"));
+        Logger_1.Logger.debug("[Global] ".concat(name, ": raster=").concat((_d = config.rasterExportScale) !== null && _d !== void 0 ? _d : 1, ", stageTransform=").concat(!!config.transformRootBone, ", pivot=(").concat(pivot.x.toFixed(2), ", ").concat(pivot.y.toFixed(2), "), multiplier=").concat(rootScaleMultiplier, ", root=(").concat((_e = context.bone.scaleX) !== null && _e !== void 0 ? _e : 1, ", ").concat((_f = context.bone.scaleY) !== null && _f !== void 0 ? _f : 1, ")"));
         return context;
     };
     ConverterContextGlobal.initializeCache = function () {
