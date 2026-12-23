@@ -71,6 +71,13 @@ first key, every change of drawing or visibility, and the final key for timing.
 This happens automatically in all supported Spine versions. Repeated events
 and keys that control motion or color are separate from these holds.
 
+### Clip length
+
+A clip lasts as long as its Animate timeline or label: 16 frames at 30 fps export
+as 16/30 s, with the last frame held for its own frame. Earlier versions ended the
+clip on the last frame's key, so loops skipped that frame. Clips you export again
+are one frame longer than before. A single still frame stays a zero-length pose.
+
 ### Export settings
 
 The export dialog opens with the settings of your last accepted export, such as

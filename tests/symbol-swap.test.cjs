@@ -113,3 +113,21 @@ for (const [finalSymbol, earlierSymbol, expectedCurve] of [
         assert.equal(outgoing.curve, expectedCurve);
     });
 }
+
+const clipFrames = (animation) => Math.max(0, ...[...Object.values(animation.bones ?? {}), ...Object.values(animation.slots ?? {})]
+    .flatMap((group) => Object.values(group)).flat().map(({ time = 0 }) => time * fps));
+
+test('a loop shows its last frame for a full frame, as Animate does', (t) => {
+    const animation = exportAnimation(t, Array.from({ length: 16 }, (_, frame) => (
+        { frame, symbol: idle, matrix: { tx: frame * 10 } }
+    )));
+    assert.equal(Math.round(clipFrames(animation) * 1000) / 1000, 16);
+    const keys = animation.bones[boneName].translate;
+    const [last, hold] = keys.slice(-2);
+    assert.equal(Math.round(last.time * fps), 15);
+    assert.deepEqual([hold.x, hold.y], [last.x, last.y], 'the added frame holds the last pose');
+});
+
+test('a single still frame stays a zero-length pose', (t) => {
+    assert.equal(clipFrames(exportAnimation(t, [{ frame: 0, symbol: idle, matrix: { tx: 10 } }])), 0);
+});

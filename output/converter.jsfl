@@ -1830,7 +1830,13 @@ var Converter = /** @class */ (function () {
         if (!context.global.animation || !label) {
             return;
         }
-        context.global.animation.extendToTime(Math.max(0, (label.endFrameIdx - label.startFrameIdx) / context.global.frameRate));
+        // Animate shows every frame, the last one included, for a full frame interval, but
+        // Spine ends a clip at its last key. Hold that key so loops keep Animate's length.
+        // A single still frame has nothing to time and stays a zero-length pose.
+        var frameCount = label.endFrameIdx - label.startFrameIdx + 1;
+        if (frameCount > 1) {
+            context.global.animation.extendToTime(frameCount / context.global.frameRate);
+        }
     };
     Converter.prototype.convertSymbolInstance = function (element, context) {
         if (element.elementType === 'instance' && element.instanceType === 'symbol') {

@@ -75,9 +75,47 @@ test('one Library drawing keeps distinct instance colors and the sampled tint du
     assert.equal(slots.pulse_slot.dark, '000000');
     const keys = data.animations.default.slots.pulse_slot.rgba2;
     assert.deepEqual(keys.map(k => [k.light, k.dark]), [
-        ['ffff00ff', '000000'], ['2075dc89', '2000dc'], ['ffffffff', '000000']
-    ]);
+        ['ffff00ff', '000000'], ['2075dc89', '2000dc'], ['ffffffff', '000000'], ['ffffffff', '000000']
+    ], 'the last color is held for its own frame');
     assert.deepEqual(new SpineFormatV3_8_99().convert(skeleton).animations.default.slots.pulse_slot.twoColor, keys);
+});
+
+test('a brightness effect inside a nested symbol dims red, green and blue alike', (t) => {
+    const oldFileApi = global.FLfile;
+    global.FLfile = { exists: () => true };
+    t.after(() => { global.FLfile = oldFileApi; });
+    t.mock.method(ImageUtil, 'exportLibraryItem', (path) => new SpineImage(path, 64, 64, 1, 0, 0, 0, 0));
+    const held = (name, element) => {
+        const layer = { name, layerType: 'normal', visible: true };
+        const frame = { startFrame: 0, duration: 2, tweenType: 'none', elements: [{ ...element, layer }] };
+        layer.frames = [frame, frame];
+        return { name, layers: [layer], frameCount: 2, currentFrame: 0, setSelectedLayers() {}, setSelectedFrames() {} };
+    };
+    const art = { name: 'dust_art', itemType: 'graphic', timeline: {
+        layers: [{ layerType: 'normal', frames: [{ elements: [{ elementType: 'shape' }] }] }]
+    } };
+    // Animate reports Brightness -34% as a 66% multiplier on every color channel.
+    const puff = { name: 'puff', itemType: 'graphic', timeline: held('puff', instance(art, {
+        colorMode: 'brightness', colorRedPercent: 66, colorGreenPercent: 66, colorBluePercent: 66
+    })) };
+    const death = { name: 'death', itemType: 'graphic', timeline: held('death', instance(puff)) };
+    let timeline = death.timeline;
+    const document = {
+        pathURI: 'file:///death.fla', frameRate: 30, getTimeline: () => timeline, selection: [instance(death)],
+        library: {
+            itemExists: (name) => name === puff.name,
+            editItem() { timeline = puff.timeline; }
+        },
+        exitEditMode() { timeline = death.timeline; }, selectNone() {}
+    };
+    const [skeleton] = new Converter(document, { imagesExportPath: './images/', mergeShapes: true }).convertSelection();
+    const data = new SpineFormatV4_2_00().convert(skeleton);
+    const colors = [
+        ...data.slots.map(slot => slot.color),
+        ...Object.values(data.animations.default.slots).flatMap(slot => (slot.rgba ?? []).map(key => key.color))
+    ].filter(color => color && color !== 'ffffffff');
+    assert.ok(colors.length > 0);
+    assert.deepEqual([...new Set(colors)], ['a8a8a8ff']);
 });
 
 test('a nested tint transforms the child black point before applying the parent effect', () => {
